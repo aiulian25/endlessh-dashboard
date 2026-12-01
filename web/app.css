@@ -262,8 +262,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .boot-text { color: var(--muted); font-size: 14px; }
 
 .app {
-  max-width: 1280px;
-  margin: 0 auto;
   padding: 24px 32px 40px;
   display: flex;
   flex-direction: column;
@@ -990,12 +988,13 @@ a.row-btn { text-decoration: none; }
 
 /* ---------- Donut ---------- */
 
-.donut { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.donut { display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; }
 .donut-svg { width: 156px; height: 156px; flex: none; font-family: var(--font); }
 .donut-seg { stroke: var(--card); stroke-width: 1; }
 .donut-count { fill: var(--ink); font-size: 26px; font-weight: 800; }
 .donut-unit { fill: var(--muted); font-size: 11px; }
-.donut-legend { flex: 1 1 170px; min-width: 0; }
+/* Capped so a wide card keeps each count next to its country name. */
+.donut-legend { flex: 1 1 170px; min-width: 0; max-width: 320px; }
 
 .lg-row {
   display: grid;
@@ -1248,7 +1247,6 @@ a.row-btn { text-decoration: none; }
   .grid-stats { grid-template-columns: minmax(0, 1fr); }
   .stat-value { font-size: 30px; }
   .grid-stats-6 .stat-value { font-size: 26px; }
-  .donut { justify-content: center; }
   .donut-legend { flex-basis: 100%; }
   .wordmark { font-size: 18px; }
   .filters .spacer { display: none; }
