@@ -7,10 +7,10 @@
 # now produces the same bits and a compromised tag cannot silently change the
 # base.
 #
-# The builder digest was resolved on 2026-11-05; the runtime digest was resolved
+# The builder digest was resolved on 2026-12-01; the runtime digest was resolved
 # on 2026-08-24. Refresh the relevant pin when updating Go or distroless:
 #
-#   docker buildx imagetools inspect golang:1.26.10-bookworm \
+#   docker buildx imagetools inspect golang:1.26.11-bookworm \
 #     --format '{{.Manifest.Digest}}'
 #   docker buildx imagetools inspect gcr.io/distroless/static-debian12:nonroot \
 #     --format '{{.Manifest.Digest}}'
@@ -26,7 +26,7 @@
 # through QEMU to run a Go toolchain on it. Nothing here is arch-specific —
 # CGO is off and the SQLite driver is pure Go — so the cross-built binary is
 # the same binary, produced in a fraction of the time.
-FROM --platform=$BUILDPLATFORM golang:1.26.10-bookworm@sha256:e0c50aecba3a2edfab18924d493cd9210b73c4746fc5fd5b3bb46e0ec7f0465a AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS builder
 
 # Use the compiler from the pinned builder, never an implicitly downloaded one.
 ENV GOTOOLCHAIN=local
