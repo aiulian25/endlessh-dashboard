@@ -13,7 +13,7 @@ func TestPasswordRotationRevocationFailureRollsBackCredentials(t *testing.T) {
 	ctx := context.Background()
 	service, db := newSeededService(t, time.Hour)
 	before := mustGetUser(t, db)
-	token, _, _, err := service.Login(ctx, testUsername, testPassword, testClientKey)
+	token, _, _, err := service.Login(ctx, testUsername, testPassword, testClientAddress)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestLoginVerifiedBeforeRotationCannotIssueValidSession(t *testing.T) {
 	}
 	result := make(chan loginResult, 1)
 	go func() {
-		token, _, _, err := service.Login(ctx, testUsername, testPassword, testClientKey)
+		token, _, _, err := service.Login(ctx, testUsername, testPassword, testClientAddress)
 		result <- loginResult{token, err}
 	}()
 	waitForVerification(t, ready)

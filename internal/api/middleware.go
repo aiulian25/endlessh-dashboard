@@ -203,14 +203,6 @@ func (s *Server) clearSessionCookie(writer http.ResponseWriter, request *http.Re
 	})
 }
 
-// clientKey identifies a login attempt source for throttling: the account being
-// tried, at the address trying it. Both halves matter — the address alone would
-// let one noisy client on a shared line lock out everybody behind it, and the
-// username alone would let anyone lock out the only account this app has.
-func (s *Server) clientKey(request *http.Request, username string) string {
-	return strings.ToLower(username) + "@" + s.clientHost(request)
-}
-
 // clientHost is the address a login attempt is counted against. The socket
 // address is the honest answer and the default one. It stops being the client's
 // address only behind a reverse proxy, where every request arrives from the

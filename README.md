@@ -163,15 +163,19 @@ the existing salted credential as a version check, so no schema migration or upg
 is required. Backups and full-database restores retain their existing account/session semantics.
 
 Sign-in throttling keeps at most **4,096 records per process**, including pending requests,
-keyed by username and the client address selected by the existing trusted-proxy rules. Only
-one request per key is admitted at a time; overlapping requests receive HTTP 429 before
-password verification. Five failed attempts in 15 minutes lock that key for 15 minutes.
+keyed by username and the client address selected by the existing trusted-proxy rules, with
+IPv6 clients grouped by their /64. Only one request per key is admitted at a time; overlapping
+requests receive HTTP 429 before password verification. Five failed attempts in 15 minutes
+lock that key for 15 minutes. One client address may hold at most **16** records, so a client
+cycling through usernames receives HTTP 429 once its share is used and cannot fill the table
+against everybody else; filling it takes at least 256 different addresses.
 Active lockouts and unexpired failure history are never evicted to admit a different key.
 At capacity, new keys receive HTTP 429 until expired records can be reclaimed or a record
 is freed; existing unlocked keys can still sign in. This favors preserving lockouts over
 admitting new clients during saturation, so even a valid user on a new key may need to retry.
-Users sharing both an account and the same reported proxy/client address also share the
-per-key limit. `TRUSTED_PROXY_CIDRS` behavior is unchanged. Successful login clears its
+Users behind the same reported proxy/client address also share its 16-record limit, and users
+sharing both an account and that address share the per-key limit. `TRUSTED_PROXY_CIDRS`
+behavior is unchanged. Successful login clears its
 history; cancellation, internal errors and a busy hashing queue release the reservation
 without adding a failed attempt. Password hashing remains limited to two concurrent operations.
 

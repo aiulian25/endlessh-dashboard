@@ -31,7 +31,7 @@ func (s *Server) handleLogin(writer http.ResponseWriter, request *http.Request) 
 
 	token, session, user, err := s.auth.Login(
 		request.Context(), payload.Username, payload.Password,
-		s.clientKey(request, payload.Username),
+		s.clientHost(request),
 	)
 	if errors.Is(err, auth.ErrInvalidCredentials) {
 		writeError(writer, http.StatusUnauthorized, "username or password is incorrect")

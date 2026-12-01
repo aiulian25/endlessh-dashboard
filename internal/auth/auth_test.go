@@ -12,12 +12,12 @@ import (
 )
 
 const (
-	testUsername    = "admin"
-	testPassword    = "correct-horse-battery"
-	wrongPassword   = "incorrect-horse-battery"
-	replacementPass = "a-different-good-password"
-	testClientKey   = "admin@198.51.100.7"
-	otherClientKey  = "admin@198.51.100.8"
+	testUsername       = "admin"
+	testPassword       = "correct-horse-battery"
+	wrongPassword      = "incorrect-horse-battery"
+	replacementPass    = "a-different-good-password"
+	testClientAddress  = "198.51.100.7"
+	otherClientAddress = "198.51.100.8"
 )
 
 func newTestStore(t *testing.T) *store.Store {
@@ -262,7 +262,7 @@ func TestEnsureInitialUserIsNoOpWhenAUserExists(t *testing.T) {
 	}
 
 	// The original credentials are untouched.
-	if _, _, _, err := service.Login(ctx, testUsername, testPassword, testClientKey); err != nil {
+	if _, _, _, err := service.Login(ctx, testUsername, testPassword, testClientAddress); err != nil {
 		t.Fatalf("the seeded password stopped working after a second seed attempt: %v", err)
 	}
 }
@@ -293,7 +293,7 @@ func TestLoginStoresOnlyTheHashedToken(t *testing.T) {
 	ctx := context.Background()
 	service, dataStore := newSeededService(t, time.Hour)
 
-	token, session, user, err := service.Login(ctx, testUsername, testPassword, testClientKey)
+	token, session, user, err := service.Login(ctx, testUsername, testPassword, testClientAddress)
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}
@@ -363,20 +363,20 @@ func TestLoginLocksOutAfterRepeatedFailures(t *testing.T) {
 	service, _ := newSeededService(t, time.Hour)
 
 	for attempt := 1; attempt <= maxLoginAttempts; attempt++ {
-		_, _, _, err := service.Login(ctx, testUsername, wrongPassword, testClientKey)
+		_, _, _, err := service.Login(ctx, testUsername, wrongPassword, testClientAddress)
 		if !errors.Is(err, ErrInvalidCredentials) {
 			t.Fatalf("failed attempt %d returned %v, want ErrInvalidCredentials", attempt, err)
 		}
 	}
 
 	// Even the right password is refused once the client key is locked.
-	_, _, _, err := service.Login(ctx, testUsername, testPassword, testClientKey)
+	_, _, _, err := service.Login(ctx, testUsername, testPassword, testClientAddress)
 	if !errors.Is(err, ErrTooManyAttempts) {
 		t.Fatalf("login after %d failures returned %v, want ErrTooManyAttempts", maxLoginAttempts, err)
 	}
 
 	// The lockout is scoped to the client key, not to the account itself.
-	if _, _, _, err := service.Login(ctx, testUsername, testPassword, otherClientKey); err != nil {
+	if _, _, _, err := service.Login(ctx, testUsername, testPassword, otherClientAddress); err != nil {
 		t.Fatalf("login from a different client key was refused: %v", err)
 	}
 }
@@ -388,20 +388,20 @@ func TestSuccessfulLoginClearsTheFailureCounter(t *testing.T) {
 	failJustBelowTheThreshold := func() {
 		t.Helper()
 		for attempt := 0; attempt < maxLoginAttempts-1; attempt++ {
-			if _, _, _, err := service.Login(ctx, testUsername, wrongPassword, testClientKey); !errors.Is(err, ErrInvalidCredentials) {
+			if _, _, _, err := service.Login(ctx, testUsername, wrongPassword, testClientAddress); !errors.Is(err, ErrInvalidCredentials) {
 				t.Fatalf("failed attempt returned %v, want ErrInvalidCredentials", err)
 			}
 		}
 	}
 
 	failJustBelowTheThreshold()
-	if _, _, _, err := service.Login(ctx, testUsername, testPassword, testClientKey); err != nil {
+	if _, _, _, err := service.Login(ctx, testUsername, testPassword, testClientAddress); err != nil {
 		t.Fatalf("login just below the lockout threshold was refused: %v", err)
 	}
 
 	// Without the counter reset these failures would carry over and lock the key.
 	failJustBelowTheThreshold()
-	if _, _, _, err := service.Login(ctx, testUsername, testPassword, testClientKey); err != nil {
+	if _, _, _, err := service.Login(ctx, testUsername, testPassword, testClientAddress); err != nil {
 		t.Fatalf("failures from before a successful login were not forgotten: %v", err)
 	}
 }
@@ -434,7 +434,7 @@ func TestChangePasswordRejectsBadInput(t *testing.T) {
 	}
 
 	// None of the rejections may have touched the stored password.
-	if _, _, _, err := service.Login(ctx, testUsername, testPassword, testClientKey); err != nil {
+	if _, _, _, err := service.Login(ctx, testUsername, testPassword, testClientAddress); err != nil {
 		t.Fatalf("the original password stopped working after rejected changes: %v", err)
 	}
 }
@@ -444,11 +444,11 @@ func TestChangePasswordInvalidatesEverySession(t *testing.T) {
 	service, dataStore := newSeededService(t, time.Hour)
 	user := mustGetUser(t, dataStore)
 
-	firstToken, _, _, err := service.Login(ctx, testUsername, testPassword, testClientKey)
+	firstToken, _, _, err := service.Login(ctx, testUsername, testPassword, testClientAddress)
 	if err != nil {
 		t.Fatalf("first login: %v", err)
 	}
-	secondToken, _, _, err := service.Login(ctx, testUsername, testPassword, otherClientKey)
+	secondToken, _, _, err := service.Login(ctx, testUsername, testPassword, otherClientAddress)
 	if err != nil {
 		t.Fatalf("second login: %v", err)
 	}
@@ -489,7 +489,7 @@ func TestSessionRejectsUnknownAndExpiredTokens(t *testing.T) {
 	// A service whose sessions are born expired isolates the expiry check from
 	// everything else, with no waiting involved.
 	expiring := NewService(dataStore, -time.Minute)
-	token, session, _, err := expiring.Login(ctx, testUsername, testPassword, testClientKey)
+	token, session, _, err := expiring.Login(ctx, testUsername, testPassword, testClientAddress)
 	if err != nil {
 		t.Fatalf("login on the short-lived service: %v", err)
 	}
@@ -508,12 +508,12 @@ func TestPurgeExpiredSessionsRemovesOnlyExpiredRows(t *testing.T) {
 	ctx := context.Background()
 	service, dataStore := newSeededService(t, time.Hour)
 
-	liveToken, _, _, err := service.Login(ctx, testUsername, testPassword, testClientKey)
+	liveToken, _, _, err := service.Login(ctx, testUsername, testPassword, testClientAddress)
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}
 	expiring := NewService(dataStore, -time.Minute)
-	if _, _, _, err := expiring.Login(ctx, testUsername, testPassword, otherClientKey); err != nil {
+	if _, _, _, err := expiring.Login(ctx, testUsername, testPassword, otherClientAddress); err != nil {
 		t.Fatalf("login on the short-lived service: %v", err)
 	}
 
@@ -533,11 +533,11 @@ func TestLogoutDropsOnlyTheCallersSession(t *testing.T) {
 	ctx := context.Background()
 	service, _ := newSeededService(t, time.Hour)
 
-	firstToken, _, _, err := service.Login(ctx, testUsername, testPassword, testClientKey)
+	firstToken, _, _, err := service.Login(ctx, testUsername, testPassword, testClientAddress)
 	if err != nil {
 		t.Fatalf("first login: %v", err)
 	}
-	secondToken, _, _, err := service.Login(ctx, testUsername, testPassword, otherClientKey)
+	secondToken, _, _, err := service.Login(ctx, testUsername, testPassword, otherClientAddress)
 	if err != nil {
 		t.Fatalf("second login: %v", err)
 	}
