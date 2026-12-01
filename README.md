@@ -1543,10 +1543,10 @@ the patched compiler. This compiler update changes no database schema or configu
 
 ## Versions and upgrading
 
-The versioned reference for this release is `ghcr.io/aiulian25/endlessh-dashboard:1.5.1`:
+The versioned reference for this release is `ghcr.io/aiulian25/endlessh-dashboard:1.5.2`:
 
 ```yaml
-image: ghcr.io/aiulian25/endlessh-dashboard:1.5.1
+image: ghcr.io/aiulian25/endlessh-dashboard:1.5.2
 ```
 
 The quick start references `ghcr.io/aiulian25/endlessh-dashboard:latest`, a mutable tag. Verify
