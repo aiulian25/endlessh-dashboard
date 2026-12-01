@@ -368,7 +368,7 @@ The actual defaults and validation rules are listed below.
 | `SCRAPE_INTERVAL` | `15s` | Nominal start interval per enabled target. Worker pressure and backoff can delay starts. Go duration string. |
 | `SCRAPE_TIMEOUT` | `5s` | Total per-scrape timeout (2s connect). Redirects are never followed. |
 | `SCRAPE_CONCURRENCY` | `4` | Maximum simultaneous metric fetch/parse/persist jobs, including Test connection. Integer `1`–`32`; queued targets hold metadata, not response bodies. A smaller cap can delay starts; inspect last-success age and coverage. |
-| `SCRAPE_BLOCK_PRIVATE` | `false` | When `true`, refuse RFC1918 / ULA scrape targets as well (see Security posture). |
+| `SCRAPE_BLOCK_PRIVATE` | `false` | When `true`, refuse RFC1918 / ULA / shared-address (`100.64.0.0/10`, e.g. Tailscale) / benchmarking (`198.18.0.0/15`) scrape targets as well (see Security posture). |
 | `SCRAPE_ALLOWLIST_CIDRS` | *(empty)* | Comma-separated CIDRs exempt from the blocked-range checks, e.g. `127.0.0.1/32` to allow a tarpit on the same host. |
 | `RETENTION_DAYS` | `90` | History older than this is pruned nightly. |
 | `GEOIP_MMDB_PATH` | *(empty)* | Path to a mounted GeoLite2 `.mmdb`. Unset means local GeoIP is off entirely. |
@@ -1378,11 +1378,16 @@ unmeasured; no universal machine/IP capacity is asserted.
   port range, and path are validated; DNS is resolved and the result checked before dialing, and the
   vetted IP is the one actually dialed, so a DNS answer that changes afterwards cannot redirect the
   request. Loopback, link-local (`169.254.0.0/16` and `fe80::/10`, which covers cloud metadata at
-  `169.254.169.254`), multicast, and unspecified addresses are rejected. Redirects are never
-  followed; response size and time are capped.
+  `169.254.169.254`), multicast, and unspecified addresses are rejected, as are `0.0.0.0/8`,
+  `192.0.0.0/24` and the metadata endpoints outside link-local (`100.100.100.200`,
+  `fd00:ec2::254`). A NAT64 address (`64:ff9b::/96`) is judged by the IPv4 address inside it, so
+  it cannot reach anything that address would be refused. Redirects are never followed; response
+  size and time are capped.
 - **Documented deviation: RFC1918 private ranges are allowed by default.** The original security
   requirement said to block "arbitrary internal addresses", but home-lab and single-host tarpits on
   private LANs are the primary use case for this tool, and blocking private ranges would break it.
+  Shared address space (`100.64.0.0/10`, where Tailscale puts its nodes) and the benchmarking range
+  (`198.18.0.0/15`) are treated the same way.
   Set `SCRAPE_BLOCK_PRIVATE=true` if all your targets are public and you want the tighter posture.
   Anything you genuinely need — including loopback for a tarpit on the same host — can be permitted
   precisely with `SCRAPE_ALLOWLIST_CIDRS` instead of relaxing the rule globally.

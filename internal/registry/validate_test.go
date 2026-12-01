@@ -62,6 +62,13 @@ func TestCheckAddressBlocksUnroutableAndInternalTargets(t *testing.T) {
 		{name: "IPv4-mapped loopback", address: "::ffff:127.0.0.1"},
 		{name: "IPv4-mapped metadata service", address: "::ffff:169.254.169.254"},
 		{name: "IPv4-mapped unspecified", address: "::ffff:0.0.0.0"},
+		{name: "this-network range", address: "0.1.2.3"},
+		{name: "IETF protocol assignments", address: "192.0.0.1"},
+		{name: "Alibaba Cloud metadata service", address: "100.100.100.200"},
+		{name: "AWS IPv6 metadata service", address: "fd00:ec2::254"},
+		{name: "NAT64 form of loopback", address: "64:ff9b::7f00:1"},
+		{name: "NAT64 form of the metadata service", address: "64:ff9b::a9fe:a9fe"},
+		{name: "NAT64 form of the Alibaba Cloud metadata service", address: "64:ff9b::6464:64c8"},
 	}
 
 	for _, testCase := range blocked {
@@ -78,7 +85,8 @@ func TestCheckAddressBlocksUnroutableAndInternalTargets(t *testing.T) {
 }
 
 // RFC1918 is deliberately allowed by default: the common deployment is a home
-// lab scraping a tarpit on the LAN.
+// lab scraping a tarpit on the LAN. Shared address space is too, because that
+// is where Tailscale puts every node.
 func TestCheckAddressAllowsPublicAndPrivateByDefault(t *testing.T) {
 	validator := NewValidator(nil, false)
 
@@ -89,6 +97,10 @@ func TestCheckAddressAllowsPublicAndPrivateByDefault(t *testing.T) {
 		"172.16.4.9",
 		"2606:2800:220:1:248:1893:25c8:1946",
 		"::ffff:93.184.216.34",
+		"100.64.0.1",
+		"100.101.102.103",
+		"198.18.0.1",
+		"64:ff9b::5db8:d822",
 	}
 
 	for _, address := range allowed {
@@ -112,8 +124,12 @@ func TestCheckAddressBlockPrivate(t *testing.T) {
 		{address: "172.16.4.9", blocked: true},
 		{address: "fd00::1", blocked: true},
 		{address: "::ffff:192.168.1.10", blocked: true},
+		{address: "100.64.0.1", blocked: true},
+		{address: "198.18.0.1", blocked: true},
+		{address: "64:ff9b::c0a8:10a", blocked: true},
 		{address: "93.184.216.34", blocked: false},
 		{address: "2606:2800:220:1:248:1893:25c8:1946", blocked: false},
+		{address: "64:ff9b::5db8:d822", blocked: false},
 	}
 
 	for _, testCase := range cases {
@@ -145,8 +161,9 @@ func TestAllowlistOverridesBlockRules(t *testing.T) {
 		})
 	}
 
-	// Only what the allowlist covers is unblocked.
-	for _, address := range []string{"::1", "169.254.169.254", "192.168.1.10"} {
+	// Only what the allowlist covers is unblocked. Allowing this host's loopback
+	// does not allow a NAT64 gateway's.
+	for _, address := range []string{"::1", "169.254.169.254", "192.168.1.10", "64:ff9b::7f00:1"} {
 		t.Run("still blocked/"+address, func(t *testing.T) {
 			if err := validator.CheckAddress(mustAddr(t, address)); err == nil {
 				t.Errorf("CheckAddress(%s) = nil, want blocked: it is not in the allowlist", address)
@@ -170,7 +187,7 @@ func TestResolveTargetLiterals(t *testing.T) {
 	validator := NewValidator(nil, false)
 	ctx := context.Background()
 
-	blocked := []string{"127.0.0.1", "::1", "169.254.169.254", "fe80::1", "0.0.0.0", "224.0.0.1", "::ffff:127.0.0.1"}
+	blocked := []string{"127.0.0.1", "::1", "169.254.169.254", "fe80::1", "0.0.0.0", "224.0.0.1", "::ffff:127.0.0.1", "100.100.100.200", "64:ff9b::a9fe:a9fe"}
 	for _, host := range blocked {
 		t.Run("blocked/"+host, func(t *testing.T) {
 			address, err := validator.ResolveTarget(ctx, host)
@@ -188,6 +205,9 @@ func TestResolveTargetLiterals(t *testing.T) {
 		"192.168.1.10":                       "192.168.1.10",
 		"::ffff:93.184.216.34":               "93.184.216.34",
 		"2606:2800:220:1:248:1893:25c8:1946": "2606:2800:220:1:248:1893:25c8:1946",
+		// The NAT64 form is judged by the IPv4 host inside it but dialled as
+		// given: an IPv6-only machine has no other way to reach that host.
+		"64:ff9b::5db8:d822": "64:ff9b::5db8:d822",
 	}
 	for host, want := range accepted {
 		t.Run("accepted/"+host, func(t *testing.T) {

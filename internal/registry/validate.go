@@ -29,6 +29,39 @@ var (
 	namePattern        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]*$`)
 )
 
+var (
+	// reservedNetworks can never hold a tarpit: "this network", which some
+	// kernels deliver to the local host, and the IETF protocol assignments.
+	reservedNetworks = []netip.Prefix{
+		netip.MustParsePrefix("0.0.0.0/8"),
+		netip.MustParsePrefix("192.0.0.0/24"),
+	}
+
+	// metadataServices are cloud metadata endpoints outside the link-local
+	// range, which is blocked whole: Alibaba Cloud's sits in shared address
+	// space and AWS's IPv6 endpoint in a unique-local range.
+	metadataServices = []netip.Prefix{
+		netip.MustParsePrefix("100.100.100.200/32"),
+		netip.MustParsePrefix("fd00:ec2::254/128"),
+	}
+
+	// internalNetworks are non-public ranges IsPrivate does not cover: shared
+	// address space, used by carrier NAT and by overlays such as Tailscale, and
+	// the benchmarking range. Like the private ranges, they are refused only
+	// when SCRAPE_BLOCK_PRIVATE is on.
+	internalNetworks = []netip.Prefix{
+		netip.MustParsePrefix("100.64.0.0/10"),
+		netip.MustParsePrefix("198.18.0.0/15"),
+	}
+
+	// nat64Prefix is where NAT64 gateways map the IPv4 internet into IPv6; the
+	// last 32 bits of an address in it are the IPv4 host the gateway reaches.
+	// ponytail: only this well-known prefix is decoded. A network-specific NAT64
+	// prefix looks like any other IPv6 address; add a setting naming it if a
+	// deployment ever relies on one.
+	nat64Prefix = netip.MustParsePrefix("64:ff9b::/96")
+)
+
 // ValidationError carries a message written for the person typing into the form.
 type ValidationError struct {
 	Field   string
@@ -191,26 +224,50 @@ func (v *Validator) ResolveTarget(ctx context.Context, host string) (netip.Addr,
 // CheckAddress applies the block list. The allowlist wins, so an operator can
 // deliberately monitor a tarpit on localhost or a metadata-adjacent range.
 func (v *Validator) CheckAddress(address netip.Addr) error {
-	unmapped := address.Unmap()
-	if v.isAllowlisted(unmapped) {
+	destination := address.Unmap()
+	if v.isAllowlisted(destination) {
 		return nil
 	}
-	if !unmapped.IsValid() || unmapped.IsUnspecified() {
+	// A NAT64 address is a route to the IPv4 host inside it, so that host is
+	// what the rules judge. The allowlist is not asked again: it names hosts
+	// this machine reaches directly, and 127.0.0.1 through a gateway is the
+	// gateway's own loopback.
+	if nat64Prefix.Contains(destination) {
+		destination = nat64Destination(destination)
+	}
+	if !destination.IsValid() || destination.IsUnspecified() || containsAddress(reservedNetworks, destination) {
 		return invalid("host", "%s is not a routable address", address)
 	}
-	if unmapped.IsLoopback() {
+	if destination.IsLoopback() {
 		return invalid("host", "%s is a loopback address, which is blocked; add it to SCRAPE_ALLOWLIST_CIDRS to monitor a tarpit on this host", address)
 	}
-	if unmapped.IsLinkLocalUnicast() || unmapped.IsLinkLocalMulticast() {
+	if destination.IsLinkLocalUnicast() || destination.IsLinkLocalMulticast() {
 		return invalid("host", "%s is a link-local address, which is blocked because it covers the cloud metadata service", address)
 	}
-	if unmapped.IsInterfaceLocalMulticast() || unmapped.IsMulticast() {
+	if containsAddress(metadataServices, destination) {
+		return invalid("host", "%s is a cloud metadata service address, which is blocked", address)
+	}
+	if destination.IsInterfaceLocalMulticast() || destination.IsMulticast() {
 		return invalid("host", "%s is a multicast address, which cannot serve metrics", address)
 	}
-	if v.blockPrivate && unmapped.IsPrivate() {
+	if v.blockPrivate && (destination.IsPrivate() || containsAddress(internalNetworks, destination)) {
 		return invalid("host", "%s is a private address and SCRAPE_BLOCK_PRIVATE is on", address)
 	}
 	return nil
+}
+
+func nat64Destination(address netip.Addr) netip.Addr {
+	octets := address.As16()
+	return netip.AddrFrom4([4]byte(octets[12:]))
+}
+
+func containsAddress(networks []netip.Prefix, address netip.Addr) bool {
+	for _, network := range networks {
+		if network.Contains(address) {
+			return true
+		}
+	}
+	return false
 }
 
 func (v *Validator) isAllowlisted(address netip.Addr) bool {
