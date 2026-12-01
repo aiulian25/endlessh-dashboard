@@ -117,3 +117,40 @@ func TestInvalidSnapshotDoesNotAdvanceHistory(t *testing.T) {
 		}
 	}
 }
+
+// A baseline is validated before it is stored, so a poisoned one means the
+// database was edited or restored from a crafted file. The scrape must refuse
+// it rather than subtract from it and invent a delta.
+func TestPoisonedStoredBaselineIsRefused(t *testing.T) {
+	db := newTestStore(t)
+	p := newTestPoller(t, db)
+	ctx := context.Background()
+	machine, err := db.CreateMachine(ctx, store.Machine{Name: "poisoned", Host: "192.0.2.1", Port: 2112, MetricsPath: "/metrics", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC()
+	key := TotalSeriesKey(MetricOpenCountTotal, "22")
+	upsertBaseline := `INSERT INTO counter_states(machine_id,series,value,updated_at) VALUES(?,?,?,?)
+		ON CONFLICT(machine_id,series) DO UPDATE SET value=excluded.value`
+	// SQLite stores NaN as NULL, which the column refuses outright.
+	if _, err = db.DB().ExecContext(ctx, upsertBaseline, machine.ID, key, math.NaN(), at.Unix()); err == nil {
+		t.Fatal("a NaN baseline was stored")
+	}
+	for _, poisoned := range []float64{math.Inf(1), -1, 1.5, 9007199254740992} {
+		if _, err = db.DB().ExecContext(ctx, upsertBaseline, machine.ID, key, poisoned, at.Unix()); err != nil {
+			t.Fatal(err)
+		}
+		err = p.applySnapshot(ctx, machine, at, Snapshot{Totals: map[string]float64{key: 5}})
+		if err == nil || !strings.Contains(err.Error(), "invalid stored baseline") {
+			t.Fatalf("scrape over a stored %v baseline returned %v, want the baseline refused", poisoned, err)
+		}
+	}
+	var rollups int
+	if err = db.DB().QueryRow("SELECT COUNT(*) FROM machine_rollups").Scan(&rollups); err != nil {
+		t.Fatal(err)
+	}
+	if rollups != 0 {
+		t.Fatal("a refused baseline still produced history")
+	}
+}
