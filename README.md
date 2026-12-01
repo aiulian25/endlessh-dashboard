@@ -1600,6 +1600,10 @@ fields, dialogs and machine reordering retain their existing refresh pause. Rout
 the main heading; changing the selected machines keeps focus on the selection control. Search has a
 visible container focus ring. A successful retry moves focus to a heading before hiding its button.
 
+The layout uses the full width of the window. Once a page is scrolled 400px down, a Back to top
+button appears in the bottom-right corner; it returns to the top (instantly under reduced motion)
+and focuses the main heading, as route navigation does.
+
 At widths up to 900px the Machines drawer is modal: opening focuses Close machines, Tab stays
 inside, and Escape, Close or the scrim returns focus to the opener. Following a machine link closes
 it and focuses the route heading. Background controls are inert while it is open. Desktop sidebar

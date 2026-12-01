@@ -358,6 +358,20 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .icon-btn:hover { background: var(--card-2); color: var(--ink); }
 
+/* Coloured like the current nav pill: the plain icon-btn surface is the card
+   colour, so it would all but vanish while floating over a card. Stays under
+   the scrim (45) so an open drawer covers it. */
+.back-to-top {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 30;
+  background: var(--primary-soft);
+  border-color: transparent;
+  color: var(--nav-ink);
+}
+.back-to-top:hover { background: var(--primary-soft); color: var(--nav-ink); filter: brightness(1.08); }
+
 .view { display: flex; flex-direction: column; gap: 24px; outline: none; }
 
 /* ---------- Sidebar ---------- */

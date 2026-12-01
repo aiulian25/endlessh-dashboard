@@ -362,12 +362,29 @@ test('accessibility: inspecting a chart defers only its paint and retains its ac
  await f.page.keyboard.press('Tab');await f.page.waitForFunction(()=>!window.__inspected.isConnected);await f.clean();
 });
 
+test('layout: the shell fills a wide screen and back to top returns to the page heading',{timeout:20000},async t=>{
+ const f=await fixture(t,'#/overview',{viewport:{width:1920,height:400}});await f.start();
+ await f.page.waitForFunction(()=>document.querySelector('#ov-stats')?.textContent.includes('111'));
+ assert.equal(await f.page.evaluate(()=>Math.round(document.querySelector('.app').getBoundingClientRect().width)===document.documentElement.clientWidth),true);
+ const button=f.page.locator('#back-to-top');assert.equal(await button.isHidden(),true);assert.equal(await button.getAttribute('aria-label'),'Back to top');
+ for(const reducedMotion of ['reduce','no-preference']){
+   await f.page.emulateMedia({reducedMotion});
+   await f.page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await button.waitFor();
+   await button.click();
+   if(reducedMotion==='reduce')assert.equal(await f.page.evaluate(()=>window.scrollY),0);
+   await f.page.waitForFunction(()=>window.scrollY===0);await button.waitFor({state:'hidden'});
+   assert.equal(await f.page.evaluate(()=>document.activeElement.matches('#view h1')),true);
+   await f.page.evaluate(()=>document.activeElement.blur());
+ }
+ await f.clean();
+});
+
 for(const width of [900,520]) test(`accessibility: ${width}px drawer keyboard boundary, return and route context`,{timeout:20000},async t=>{
  const f=await fixture(t,'#/overview',{viewport:{width,height:800}});await f.start();await f.page.locator('.chart-hit').waitFor();
  await f.page.locator('#drawer-btn').focus();await f.page.keyboard.press('Enter');
  assert.equal(await f.page.evaluate(()=>document.activeElement.id),'drawer-close');
  assert.equal(await f.page.locator('#sidebar').getAttribute('aria-modal'),'true');
- assert.equal(await f.page.evaluate(()=>document.querySelector('#view').inert&&document.querySelector('.topbar').inert),true);
+ assert.equal(await f.page.evaluate(()=>document.querySelector('#view').inert&&document.querySelector('.topbar').inert&&document.querySelector('#back-to-top').inert),true);
  const first=await f.page.evaluate(()=>[...document.querySelectorAll('#sidebar button,#sidebar a[href],#sidebar input,#sidebar [tabindex="0"]')].filter(n=>!n.disabled&&n.getClientRects().length)[0].id);
  await f.page.locator('#'+first).focus();await f.page.keyboard.press('Shift+Tab');
  assert.equal(await f.page.evaluate(()=>document.querySelector('#sidebar').contains(document.activeElement)),true);

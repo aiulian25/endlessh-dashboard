@@ -29,6 +29,7 @@ const MIN_REFRESH_SECONDS = 5;
 const MAX_REFRESH_SECONDS = 300;
 const TOAST_MS = 5000;
 const DEFAULT_ROUTE = 'overview';
+const BACK_TO_TOP_THRESHOLD_PX = 400;
 
 const PAGES = {
   overview: () => import('./overview.js'),
@@ -65,6 +66,7 @@ export function qs(params) {
 const ICONS = {
   chevronDown: { vb: 16, body: '<path d="M4 6l4 4 4-4"/>' },
   chevronLeft: { vb: 16, body: '<path d="M10 12L6 8l4-4"/>' },
+  arrowUp: { vb: 24, body: '<path d="M12 19V5M5 12l7-7 7 7"/>' },
   sortDown: { vb: 16, body: '<path d="M8 3v10M4 9l4 4 4-4"/>' },
   sortUp: { vb: 16, body: '<path d="M8 13V3M4 7l4-4 4 4"/>' },
   search: { vb: 24, body: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>' },
@@ -1126,7 +1128,7 @@ function setDrawer(open, {restore = true} = {}) {
   document.getElementById('drawer-close').hidden = !open;
   document.getElementById('scrim').hidden = !open;
   button.setAttribute('aria-expanded', String(open));
-  for (const node of document.querySelectorAll('.topbar,#view,.skip-link')) node.inert = open;
+  for (const node of document.querySelectorAll('.topbar,#view,.skip-link,#back-to-top')) node.inert = open;
   if (open && !wasOpen) document.getElementById('drawer-close').focus();
   else if (wasOpen && restore && drawerMedia.matches) (drawerReturn?.isConnected ? drawerReturn : button).focus({preventScroll:true});
 }
@@ -1163,10 +1165,26 @@ function wireSidebar() {
   });
 }
 
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+function wireBackToTop() {
+  const button = document.getElementById('back-to-top');
+  button.innerHTML = icon('arrowUp', 16);
+  const syncVisibility = () => { button.hidden = window.scrollY < BACK_TO_TOP_THRESHOLD_PX; };
+  window.addEventListener('scroll', syncVisibility, { passive: true });
+  // Focus goes to the page heading, as on navigation: the button hides itself
+  // once the page is back at the top, which would otherwise drop focus on body.
+  button.addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+    focusHeading(document.getElementById('view'));
+  });
+}
+
 function init() {
   applyTheme();
   wireAuthForms();
   wireSidebar();
+  wireBackToTop();
 
   document.getElementById('logout-btn').innerHTML = icon('logout', 16);
   document.getElementById('logout-btn').addEventListener('click', logout);
