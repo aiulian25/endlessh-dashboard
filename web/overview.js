@@ -1,7 +1,6 @@
 import { updateWithFocus } from './focus.js';
 import { panelState } from './panel-state.js';
 import { latestRequests, isAbortError } from './requests.js';
-import { activityNote, scrapeNote, CONNECTION_TIME_NOTE } from './metric-notes.js';
 import { rangeParams, seriesTotals } from './time-range.js';
 /* Overview page: stat cards, activity chart, country donut, origin map, top attackers. */
 
@@ -11,7 +10,7 @@ import {
   machinesParam, getWindow, setWindow, windowLabel, WINDOWS,
   currentMachines, machineListKnown,
 } from './app.js';
-import { renderChart, renderLegend, coverageNote } from './chart.js';
+import { renderChart, renderLegend } from './chart.js';
 import { renderDonut } from './donut.js';
 import { renderMap } from './map.js';
 import { renderAttackersTable } from './attackers.js';
@@ -57,9 +56,6 @@ export async function render(mount, param, routeSignal) {
   let emptyView = false;
   mount.innerHTML = `
     <h1 class="sr-only">Overview</h1>
-    <p class="filters-note" id="ov-activity-note"></p>
-    <details class="metric-details"><summary>About sampled activity and totals</summary><p class="filters-note">Positive counter growth identifies a recently active IP. One address can represent several connections or people. Cumulative time and bytes cover dashboard history across selected machines. ${esc(CONNECTION_TIME_NOTE)}</p></details>
-    <p class="filters-note" id="ov-coverage-note"></p>
     <div class="grid-stats grid-stats-6" id="ov-stats">${statSkeleton().repeat(STAT_CARDS)}</div>
     <div id="ov-summary-state"></div>
     <div class="grid-geo" id="ov-geo-row">
@@ -132,7 +128,6 @@ export async function render(mount, param, routeSignal) {
   };
 
   const paintStats = (overview, totals, context) => {
-    mount.querySelector('#ov-activity-note').textContent = `${activityNote(overview.activity?.threshold_seconds)} ${scrapeNote(overview.activity)}`;
     stats.innerHTML = [
       statCard('Connections opened', fmtNumber(totals.opens), `recorded in ${windowLabel(context.window)}`),
       statCard('Connection time (cumulative)', fmtDuration(overview.time_wasted_seconds),
@@ -222,7 +217,6 @@ export async function render(mount, param, routeSignal) {
     const tasks = [];
     if (wanted.has('summary')) tasks.push(accept(metricsRequest, summaryState, Promise.all([overview, timeseries]), ([data, series]) => paintStats(data, seriesTotals(series), context)));
     if (wanted.has('chart')) tasks.push(accept(metricsRequest, chartState, timeseries, data => {
-      mount.querySelector('#ov-coverage-note').textContent = coverageNote(data);
       renderLegend(legendHost, data.series || []);
       renderChart(chartHost, data, { label:'Sampled connection time (connection-seconds)',format:fmtDuration });
     }));

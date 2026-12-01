@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { activityLabel, activityNote, scrapeNote, CONNECTION_TIME_NOTE, CUMULATIVE_NOTE } from './metric-notes.js';
+import { activityLabel, activityNote, CONNECTION_TIME_NOTE, CUMULATIVE_NOTE, DOCS_SECTIONS } from './metric-notes.js';
 
 test('sampled statuses and units do not infer sessions or disconnect events', () => {
   assert.equal(activityLabel('trapped'), 'Recently active');
@@ -12,10 +12,11 @@ test('sampled statuses and units do not infer sessions or disconnect events', ()
   assert.match(activityNote(2.5), /2.5 s/);
   assert.match(CONNECTION_TIME_NOTE, /connection-seconds.*exceed wall-clock/);
   assert.match(CUMULATIVE_NOTE, /machine\/IP.*range selects rows/);
-  const context = scrapeNote({ evaluated_at:'2026-11-05T12:00:00Z',oldest_success_at:'2026-11-05T11:50:00Z',newest_success_at:'2026-11-05T11:59:55Z',unobserved_machines:1,failed_latest_scrapes:1 });
-  assert.match(context, /5–600 s/);
-  assert.match(context, /without a successful scrape/);
-  assert.match(context, /attempt failed; retained readings/);
+  const docs = DOCS_SECTIONS.flatMap((section) => section.entries.map(([, text]) => text)).join(' ');
+  assert.ok(docs.includes(CONNECTION_TIME_NOTE) && docs.includes(CUMULATIVE_NOTE));
+  assert.match(docs, /Twice the scrape interval/);
+  assert.match(docs, /does not establish a disconnect/);
+  assert.match(docs, /Dates use UTC/);
 });
 
 test('row renderer retains cumulative values and unknown activity for imports', async () => {

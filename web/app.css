@@ -741,7 +741,7 @@ a.row-btn { text-decoration: none; }
 .row-actions { display: inline-flex; gap: 6px; }
 
 .seg { display: inline-flex; gap: 4px; flex: none; }
-.seg button {
+.seg button, .seg a {
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
@@ -751,8 +751,8 @@ a.row-btn { text-decoration: none; }
   padding: 5px 12px;
   cursor: pointer;
 }
-.seg button:hover { color: var(--ink); }
-.seg button[aria-pressed="true"] {
+.seg button:hover, .seg a:hover { color: var(--ink); text-decoration: none; }
+.seg button[aria-pressed="true"], .seg a[aria-current="page"] {
   background: var(--solid);
   color: var(--solid-ink);
 }
@@ -954,6 +954,19 @@ a.row-btn { text-decoration: none; }
   color: var(--ink);
 }
 .kv tr:first-child th, .kv tr:first-child td { border-top: 0; }
+
+/* Settings → Docs. The cards share a row when there is room, which keeps each
+   paragraph to a readable line length on a wide screen. */
+.docs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  gap: 24px;
+  align-items: start;
+}
+.docs { margin: 0; }
+.docs-entry { padding: 14px 24px; border-top: 1px solid var(--border-soft); }
+.docs dt { font-size: 13px; font-weight: 600; color: var(--ink); }
+.docs dd { margin: 4px 0 0; font-size: 13px; color: var(--ink-dim); }
 
 /* ---------- Chart ---------- */
 
@@ -1250,7 +1263,7 @@ a.row-btn { text-decoration: none; }
   .card-head, .card-foot { padding: 14px 16px; }
   .tbl th:first-child, .tbl td:first-child { padding-left: 16px; }
   .tbl th:last-child, .tbl td:last-child { padding-right: 16px; }
-  .kv th, .kv td { padding-left: 16px; padding-right: 16px; }
+  .kv th, .kv td, .docs-entry { padding-left: 16px; padding-right: 16px; }
   .card-pad { padding: 16px; }
   .stat { padding: 16px; }
   .search { width: 100%; }
@@ -1280,9 +1293,6 @@ a.row-btn { text-decoration: none; }
 
 /* Activity labels can be longer than legacy session claims on narrow screens. */
 .activity-badge { white-space: normal; max-width: 18rem; line-height: 1.35; }
-.metric-details { margin: 8px 0 12px; color: var(--muted); font-size: 13px; }
-.metric-details summary { cursor: pointer; }
-.metric-details p { margin: 8px 0; }
 
 /* Coverage is independent of zero values; neutral shading retains known data. */
 .coverage-gap { fill: var(--muted); fill-opacity: .16; stroke: var(--muted); stroke-opacity: .35; stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; }

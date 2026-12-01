@@ -3,7 +3,7 @@ import { attackerState, rememberAttackers } from './navigation.js';
 import { panelState } from './panel-state.js';
 import { latestRequests, isAbortError } from './requests.js';
 import { countrySummaryLabel } from './country.js';
-import { activityLabel, activityNote, scrapeNote, CUMULATIVE_NOTE, CONNECTION_TIME_NOTE } from './metric-notes.js';
+import { activityLabel } from './metric-notes.js';
 import { rangeParams } from './time-range.js';
 /* Attackers page plus the shared attackers-table renderer. */
 
@@ -158,8 +158,6 @@ export async function render(mount, param, routeSignal, query = new URLSearchPar
         ${STATUS_FILTERS.map((option) => `<option value="${esc(option.value)}">${esc(option.label)}</option>`).join('')}
       </select>
     </div>
-    <p class="filters-note" id="attackers-metric-note"></p>
-    <details class="metric-details"><summary>About activity, totals and dates</summary><p class="filters-note">${esc(CUMULATIVE_NOTE)} ${esc(CONNECTION_TIME_NOTE)} Positive sampled growth identifies a recently active IP. IP addresses can represent several connections or people. Country counts are distinct IPs across selected machines and the chosen range/basis, before search and status filters. Dates use UTC.</p></details>
     <div id="attackers-country-state"></div>
     <p class="filters-note" id="attackers-country-empty" hidden>No known countries in this range and time basis.</p>
     <div class="chips" id="attackers-chips"></div>
@@ -227,7 +225,6 @@ export async function render(mount, param, routeSignal, query = new URLSearchPar
     const first = rows.length ? (data.page - 1) * data.per_page + 1 : 0;
     const last = (data.page - 1) * data.per_page + rows.length;
     note.textContent = `${fmtNumber(data.total)} machine/IP ${data.total === 1 ? 'row' : 'rows'} · ${fmtNumber(data.distinct_ips)} distinct ${data.distinct_ips === 1 ? 'IP' : 'IPs'} · sorted by ${sortLabel(context.sort)}`;
-    mount.querySelector('#attackers-metric-note').textContent = `${context.basis === 'observed' ? 'Range selects exporter observations, including unchanged samples.' : 'Range selects last measured counter growth.'} ${activityNote(data.activity?.threshold_seconds)} ${scrapeNote(data.activity)} UTC ${data.from} → ${data.to} (end excluded).`;
 
     card.innerHTML = '<div id="attackers-table"></div><div class="card-foot" id="attackers-foot"></div>';
     renderAttackersTable(card.querySelector('#attackers-table'), rows, {

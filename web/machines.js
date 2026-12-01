@@ -252,7 +252,6 @@ async function renderList(mount, routeSignal) {
       <h1 class="page-title">Machines</h1>
       <button type="button" class="btn btn-primary" id="add-machine">${icon('plus', 16)} Add machine</button>
     </div>
-    <p class="filters-note" id="machines-metric-note"></p>
     <div class="card" id="machines-card">
       <div class="card-pad"><div class="skeleton w60"></div></div>
     </div>`;
@@ -285,7 +284,6 @@ async function renderList(mount, routeSignal) {
   };
 
   const paint = (machines) => {
-    mount.querySelector('#machines-metric-note').textContent = `${activityNote(machines[0]?.activity_threshold_seconds)} Counts are distinct IPs per machine; an IP can appear on several machines. Health becomes stale after the same threshold without success; disabled and never-scraped machines are separate. Dates use UTC.`;
     if (!machines.length) {
       card.innerHTML = emptyState({
         title: 'No machines registered yet',

@@ -73,12 +73,6 @@ export function coverageDescription(point) {
   if (point?.uncertain_from && point?.uncertain_to) text += `; recovered delta timing uncertain: ${point.uncertain_from} → ${point.uncertain_to} (UTC)`;
   return text;
 }
-export function coverageNote(data) {
-  const points = (data?.series || []).flatMap((entry) => entry.points || []);
-  return points.some((point) => point.coverage !== 'complete' || point.uncertain_from) || !points.length
-    ? 'Window totals are recorded subtotals: some intervals have incomplete or unknown observations, and recovery timing may extend into earlier intervals.'
-    : 'Window totals come from intervals observed at the expected cadence; counter events are timed only between samples.';
-}
 
 const COVERAGE_NOTE = 'Shading marks incomplete or unknown observation coverage across selected machines. Values remain recorded subtotals in collection buckets; recovery may span earlier buckets, with no distribution inferred.';
 

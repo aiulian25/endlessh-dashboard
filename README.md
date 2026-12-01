@@ -791,8 +791,10 @@ within twice the configured scrape interval. It estimates sampled activity, not 
 sessions or people. One IP can represent several clients or appear on several machines;
 per-machine counts therefore need not sum to the fleet distinct-IP count. **No recent measured
 activity** does not establish a disconnect. First lifetime imports have **Activity time unknown**.
-The UI shows the actual threshold and successful scrape age; failed/disabled machines can retain
-old readings, so consult that context before interpreting an activity badge.
+**Settings → Docs** (`#/settings/docs`) explains these terms in the UI, so the Overview,
+Machines and Attackers pages carry no explanatory notes. The sidebar shows each machine's last
+successful scrape and a machine's page shows its actual threshold; failed/disabled machines can
+retain old readings, so consult that context before interpreting an activity badge.
 
 The Attackers population reports both matching machine/IP rows and distinct IPs across the
 entire filtered result, before pagination. Its range selects rows by latest measured growth or

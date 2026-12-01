@@ -1,7 +1,9 @@
 import { latestRequests, isAbortError } from './requests.js';
+import { DOCS_SECTIONS } from './metric-notes.js';
 /* Settings page: everything you manage rather than watch — password, theme,
    backups, and the read-only view of the geography sources and effective
-   configuration the container actually loaded. */
+   configuration the container actually loaded — plus a Docs tab on how the
+   dashboard's numbers are measured. */
 
 import {
   api, esc, toast, renderError, fmtShortDuration, fmtDuration, fmtNumber,
@@ -18,6 +20,49 @@ const THEME_OPTIONS = [
 ];
 
 const DAY_LABEL = (days) => `${fmtNumber(days)} day${Number(days) === 1 ? '' : 's'}`;
+
+// The route segment after #/settings that opens the Docs tab.
+const DOCS_TAB = 'docs';
+
+function pageHead(session) {
+  return `
+    <div class="page-head">
+      <h1 class="page-title">Settings</h1>
+      ${session ? `<span class="page-sub">Signed in as <strong>${esc(session.username)}</strong></span>` : ''}
+    </div>`;
+}
+
+function tabs(showingDocs) {
+  const tab = (href, label, current) => `<a href="${href}"${current ? ' aria-current="page"' : ''}>${label}</a>`;
+  return `
+    <nav class="seg" aria-label="Settings sections">
+      ${tab('#/settings', 'General', !showingDocs)}
+      ${tab(`#/settings/${DOCS_TAB}`, 'Docs', showingDocs)}
+    </nav>`;
+}
+
+function kvTable(rows) {
+  return `
+    <div class="table-wrap">
+      <table class="kv">
+        <tbody>${rows.map(([key, value]) => `
+          <tr><th scope="row">${esc(key)}</th><td>${esc(value)}</td></tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+function docsCards() {
+  return `
+    <div class="docs-grid">${DOCS_SECTIONS.map(({ title, entries }) => `
+      <div class="card">
+        <div class="card-head"><h2 class="card-title">${esc(title)}</h2></div>
+        <dl class="docs">${entries.map(([term, text]) => `
+          <div class="docs-entry"><dt>${esc(term)}</dt><dd>${esc(text)}</dd></div>`).join('')}
+        </dl>
+      </div>`).join('')}
+    </div>`;
+}
 
 function onlineDestination(settings) {
   const host = settings.geoip_online_provider_host || 'the configured provider';
@@ -68,13 +113,7 @@ function geographyCard(settings) {
         <h2 class="card-title">Geography</h2>
         <span class="page-sub">Read-only — set on the server</span>
       </div>
-      <div class="table-wrap">
-        <table class="kv">
-          <tbody>${geographyRows(settings).map(([key, value]) => `
-            <tr><th scope="row">${esc(key)}</th><td>${esc(value)}</td></tr>`).join('')}
-          </tbody>
-        </table>
-      </div>
+      ${kvTable(geographyRows(settings))}
       <div class="card-foot"><span class="filters-note">${esc(warning)}</span></div>
     </div>`;
 }
@@ -118,14 +157,16 @@ function themeCard() {
 }
 
 export async function render(mount, param, routeSignal) {
-  const requests = latestRequests(routeSignal);
   const session = getSession();
+  if (param === DOCS_TAB) {
+    mount.innerHTML = `${pageHead(session)}${tabs(true)}${docsCards()}`;
+    return;
+  }
 
+  const requests = latestRequests(routeSignal);
   mount.innerHTML = `
-    <div class="page-head">
-      <h1 class="page-title">Settings</h1>
-      ${session ? `<span class="page-sub">Signed in as <strong>${esc(session.username)}</strong></span>` : ''}
-    </div>
+    ${pageHead(session)}
+    ${tabs(false)}
     ${passwordCard()}
     ${themeCard()}
     <div id="backups-host"></div>
@@ -205,13 +246,7 @@ export async function render(mount, param, routeSignal) {
           <h2 class="card-title">Effective configuration</h2>
           <span class="page-sub">Read-only — set on the server</span>
         </div>
-        <div class="table-wrap">
-          <table class="kv">
-            <tbody>${configRows(settings).map(([key, value]) => `
-              <tr><th scope="row">${esc(key)}</th><td>${esc(value)}</td></tr>`).join('')}
-            </tbody>
-          </table>
-        </div>`;
+        ${kvTable(configRows(settings))}`;
     } catch (error) {
       if (!request.isCurrent() || isAbortError(error)) return;
       if (error.status === 401) return;

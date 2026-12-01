@@ -379,6 +379,27 @@ test('layout: the shell fills a wide screen and back to top returns to the page 
  await f.clean();
 });
 
+test('settings: the Docs tab holds the metric notes the dashboard pages no longer show',{timeout:20000},async t=>{
+ const f=await fixture(t,'#/overview');await f.start();
+ const ready={'#/overview':'#ov-stats .stat-value','#/machines':'#machines-card table','#/attackers':'#attackers-table table'};
+ for(const [hash,selector] of Object.entries(ready)){
+   await f.page.evaluate(h=>{location.hash=h;},hash);await f.page.locator(selector).first().waitFor();
+   assert.doesNotMatch(await f.page.locator('#view').textContent(),/Recent-activity threshold|scrape age|About sampled|About activity|Window totals|stale after/);
+ }
+ await f.page.evaluate(()=>{location.hash='#/settings';});await f.page.locator('#pw-form').waitFor();
+ await f.page.getByRole('link',{name:'Docs',exact:true}).click();
+ await f.page.waitForFunction(()=>location.hash==='#/settings/docs'&&document.querySelector('.docs'));
+ assert.equal(await f.page.locator('#pw-form').count(),0);
+ assert.deepEqual(await f.page.locator('.docs-grid .card-title').allTextContents(),['Activity','Totals and time','Machines and attackers']);
+ const docs=await f.page.locator('.docs-grid').textContent();assert.match(docs,/Twice the scrape interval/);assert.match(docs,/connection-seconds/);assert.match(docs,/Dates use UTC/);
+ assert.equal(await f.page.getByRole('link',{name:'Docs',exact:true}).getAttribute('aria-current'),'page');
+ assert.equal(await f.page.evaluate(()=>document.querySelector('.nav-link[data-route="settings"]').getAttribute('aria-current')),'page');
+ assert.equal(await f.page.evaluate(()=>document.activeElement.matches('#view h1')),true);
+ await f.page.getByRole('link',{name:'General',exact:true}).click();await f.page.locator('#pw-form').waitFor();
+ assert.equal(await f.page.getByRole('link',{name:'General',exact:true}).getAttribute('aria-current'),'page');
+ await f.clean();
+});
+
 for(const width of [900,520]) test(`accessibility: ${width}px drawer keyboard boundary, return and route context`,{timeout:20000},async t=>{
  const f=await fixture(t,'#/overview',{viewport:{width,height:800}});await f.start();await f.page.locator('.chart-hit').waitFor();
  await f.page.locator('#drawer-btn').focus();await f.page.keyboard.press('Enter');
