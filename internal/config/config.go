@@ -44,7 +44,7 @@ const (
 	defaultScrapeTimeout     = 5 * time.Second
 	defaultScrapeConcurrency = 4
 	maxScrapeConcurrency     = 32
-	defaultRetentionDays     = 90
+	defaultRetentionDays     = 365
 	defaultAdminUsername     = "admin"
 	defaultLogLevel          = slog.LevelInfo
 	defaultBackupKeepLast    = 7
@@ -61,6 +61,9 @@ const (
 	minScrapeInterval = time.Second
 	minScrapeTimeout  = 100 * time.Millisecond
 	minRetentionDays  = 1
+	// A century. Far past it the window no longer fits a time.Duration and the
+	// prune cutoff wraps into the future, which would expire the whole history.
+	maxRetentionDays  = 36500
 	minBackupKeepLast = 1
 )
 
@@ -145,6 +148,15 @@ func Load() (*Config, error) {
 		GeoIPDatabasePath: os.Getenv(EnvGeoIPDatabasePath),
 	}
 
+	// Resolved once, here, so the database, the backup folder, the restore
+	// journal and the backup verifier all name the same place. `make run` passes
+	// ./data, and the verifier's file address cannot carry a relative path.
+	dataDirectory, err := filepath.Abs(config.DataDirectory)
+	if err != nil {
+		return nil, fmt.Errorf("%s: cannot resolve %q: %w", EnvDataDirectory, config.DataDirectory, err)
+	}
+	config.DataDirectory = dataDirectory
+
 	// How long a login stays valid. The clock starts at sign-in and does not
 	// slide with activity: the session ends at its expiry whatever the operator
 	// is doing, which is the point of a bounded session.
@@ -190,8 +202,8 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	if retentionDays < minRetentionDays {
-		return nil, fmt.Errorf("%s must be at least %d", EnvRetentionDays, minRetentionDays)
+	if retentionDays < minRetentionDays || retentionDays > maxRetentionDays {
+		return nil, fmt.Errorf("%s must be between %d and %d", EnvRetentionDays, minRetentionDays, maxRetentionDays)
 	}
 	config.RetentionDays = retentionDays
 

@@ -17,6 +17,24 @@ import {
 const UPLOAD_FIELD = 'backup';
 const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
 const BACKUP_FILE_EXTENSION = '.db';
+// The database the last restore replaced. The server answers 204 when no
+// restore has happened, which arrives here as null.
+const PREVIOUS_PATH = '/backups/previous';
+
+function previousMarkup(previous) {
+  if (!previous) return '';
+  return `
+    <div class="card-foot" id="backup-previous">
+      <span class="grow">
+        <strong>Database before the last restore</strong>
+        <span class="filters-note">${esc(fmtBytes(previous.size))} · kept <span title="${esc(fmtDateTime(previous.created_at))}">${esc(fmtRelative(previous.created_at))}</span> · replaced by the next restore</span>
+      </span>
+      <span class="row-actions">
+        <a class="btn btn-sm" href="${esc(API_BASE + PREVIOUS_PATH)}/download" download="${esc(previous.name)}">${icon('download', 15)} Download</a>
+        <button type="button" class="btn btn-sm" data-undo-restore>${icon('restore', 15)} Undo restore</button>
+      </span>
+    </div>`;
+}
 
 function backupRow(backup) {
   const href = `${API_BASE}/backups/${encodeURIComponent(backup.name)}`;
@@ -65,9 +83,12 @@ export async function renderBackups(host, routeSignal) {
     const request = requests.begin();
     if (!request.isCurrent()) return;
     try {
-      const data = await api('/backups', { signal: request.signal });
+      const [data, previous] = await Promise.all([
+        api('/backups', { signal: request.signal }),
+        api(PREVIOUS_PATH, { signal: request.signal }),
+      ]);
       if (!request.isCurrent()) return;
-      paint(data || []);
+      paint(data || [], previous);
     } catch (error) {
       if (!request.isCurrent() || isAbortError(error)) return;
       if (error.status === 401) return;
@@ -75,14 +96,19 @@ export async function renderBackups(host, routeSignal) {
     }
   };
 
-  const paint = (backups) => {
+  const paint = (backups, previous) => {
+    paintList(backups, previousMarkup(previous));
+    card.querySelector('[data-undo-restore]')?.addEventListener('click', undoRestore);
+  };
+
+  const paintList = (backups, previousRow) => {
     if (!backups.length) {
       card.innerHTML = emptyState({
         title: 'No backups yet',
         text: 'Create a snapshot before upgrading or changing machines. Backups are written on the server and can be downloaded from here.',
         actionLabel: 'Back up now',
         glyph: 'archive',
-      });
+      }) + previousRow;
       card.querySelector('[data-empty-action]').addEventListener('click', createBackup);
       return;
     }
@@ -98,7 +124,7 @@ export async function renderBackups(host, routeSignal) {
           </tr></thead>
           <tbody>${backups.map(backupRow).join('')}</tbody>
         </table>
-      </div>`;
+      </div>${previousRow}`;
 
     card.querySelectorAll('[data-restore]').forEach((button) => {
       button.addEventListener('click', () => restoreBackup(button.dataset.restore));
@@ -134,6 +160,24 @@ export async function renderBackups(host, routeSignal) {
     try {
       const result = await api(`/backups/${encodeURIComponent(name)}/restore`, { method: 'POST' });
       toast((result && result.message) || 'Restore started. The dashboard is restarting.', 'success');
+    } catch (error) {
+      if (error.status !== 401) toast(error.message, 'error');
+    }
+  };
+
+  const undoRestore = async () => {
+    const ok = await confirmModal({
+      title: 'Undo the last restore?',
+      message: `
+        <p>This puts back the database that the last restore replaced: every machine, all collected history and the stored settings as they were just before it.</p>
+        <p>The dashboard restarts to finish, so it will be unreachable for a few seconds and you may need to sign in again.</p>
+        <p><strong>Anything recorded since that restore is lost.</strong> The database in use now is kept in its place, so an undo can itself be undone.</p>`,
+      confirmLabel: 'Undo restore and restart',
+    });
+    if (!ok) return;
+    try {
+      const result = await api(PREVIOUS_PATH + '/restore', { method: 'POST' });
+      toast((result && result.message) || 'Undo started. The dashboard is restarting.', 'success');
     } catch (error) {
       if (error.status !== 401) toast(error.message, 'error');
     }

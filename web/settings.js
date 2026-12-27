@@ -19,6 +19,8 @@ const THEME_OPTIONS = [
   { value: THEME_DARK, label: 'Dark' },
 ];
 
+// The API reports the timeout in whole seconds, so a sub-second one arrives as 0.
+const TIMEOUT_LABEL = (seconds) => (seconds > 0 ? fmtShortDuration(seconds) : 'under 1s');
 const DAY_LABEL = (days) => `${fmtNumber(days)} day${Number(days) === 1 ? '' : 's'}`;
 
 // The route segment after #/settings that opens the Docs tab.
@@ -74,6 +76,8 @@ function onlineDestination(settings) {
 function configRows(settings) {
   return [
     ['Scrape interval', `every ${fmtShortDuration(settings.scrape_interval_seconds)}`],
+    ['Scrape timeout', TIMEOUT_LABEL(settings.scrape_timeout_seconds)],
+    ['Scrape concurrency', `${fmtNumber(settings.scrape_concurrency)} at a time`],
     ['Signed out after', fmtDuration(settings.session_lifetime_seconds)],
     ['History retention', DAY_LABEL(settings.retention_days)],
     ['Backups kept', fmtNumber(settings.backup_keep_last)],

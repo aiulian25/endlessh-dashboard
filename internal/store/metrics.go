@@ -54,6 +54,10 @@ type ScrapeDelta struct {
 	// its delta loses a scrape, and a delta stored without its baseline applies
 	// the same scrape again on the next run and over-counts it for good.
 	CounterStates map[string]float64
+	// Successful marks the machine healthy in the same transaction. Health is
+	// written last, after the coverage rows have read the failure streak this
+	// scrape ends.
+	Successful bool
 }
 
 func (s *Store) LoadCounterStates(ctx context.Context, machineID int64) (map[string]float64, error) {
@@ -212,7 +216,24 @@ func (s *Store) ApplyScrape(ctx context.Context, delta ScrapeDelta) error {
 	if err := savePortRollups(ctx, transaction, delta); err != nil {
 		return err
 	}
-	return transaction.Commit()
+	if delta.Successful {
+		if _, err := transaction.ExecContext(ctx,
+			`UPDATE machines SET last_scrape_at=?,last_ok_at=?,consecutive_failures=0,last_error='',last_status_sample_ns=? WHERE id=?`,
+			delta.At.Unix(), delta.At.Unix(), delta.At.UnixNano(), delta.MachineID); err != nil {
+			return fmt.Errorf("record scrape success: %w", err)
+		}
+	}
+	if err := transaction.Commit(); err != nil {
+		return err
+	}
+	if delta.Successful {
+		s.registryRevision.Add(1)
+	}
+	// Even zero growth can move an IP into the observation-based window.
+	if len(delta.Attackers) != 0 {
+		s.geographyRevision.Add(1)
+	}
+	return nil
 }
 
 // transactionExecer is satisfied by *sql.Tx; it keeps the attacker upsert

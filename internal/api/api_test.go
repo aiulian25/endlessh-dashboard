@@ -48,6 +48,7 @@ const (
 
 type harness struct {
 	t            *testing.T
+	server       *Server
 	httpServer   *httptest.Server
 	client       *http.Client
 	store        *store.Store
@@ -152,6 +153,7 @@ func newHarness(t *testing.T, options ...func(*config.Config)) *harness {
 
 	return &harness{
 		t:            t,
+		server:       server,
 		httpServer:   httpServer,
 		client:       &http.Client{Jar: jar, Timeout: 30 * time.Second},
 		store:        dataStore,
@@ -295,7 +297,8 @@ func (h *harness) seedScrape(machineID int64, at time.Time, ipAddress, country s
 // and ISP a tarpit label never carries, so the map endpoints have real rows.
 func (h *harness) placeAttacker(ipAddress string, location store.AttackerLocation) {
 	h.t.Helper()
-	if err := h.store.SetAttackerLocation(context.Background(), ipAddress, location); err != nil {
+	result := store.EnrichmentResult{IPAddress: ipAddress, Generation: "fixture", At: time.Now().UTC(), Location: &location}
+	if err := h.store.FinishEnrichment(context.Background(), result); err != nil {
 		h.t.Fatalf("place attacker %s: %v", ipAddress, err)
 	}
 }
@@ -397,6 +400,10 @@ func TestAPIEndpointsRejectAnonymousCallers(t *testing.T) {
 		{http.MethodGet, "/api/attackers"},
 		{http.MethodGet, "/api/attackers/countries"},
 		{http.MethodGet, "/api/geo/points"},
+		{http.MethodGet, "/api/review"},
+		{http.MethodGet, "/api/backups/previous"},
+		{http.MethodGet, "/api/backups/previous/download"},
+		{http.MethodPost, "/api/backups/previous/restore"},
 		{http.MethodGet, "/api/geo/countries"},
 		{http.MethodGet, "/api/backups"},
 		{http.MethodPost, "/api/backups"},
@@ -839,7 +846,7 @@ func TestOverviewReportsSeededTraffic(t *testing.T) {
 	assertJSONKeys(t, "GET /api/overview", answer.body,
 		"time_wasted_seconds", "time_wasted_delta_seconds", "attackers_trapped",
 		"attackers_trapped_delta", "bytes_sent", "bytes_sent_delta", "trapped_now", "machine_count",
-		"unique_attackers", "countries", "latest_attacker", "from", "to", "activity")
+		"unique_attackers", "countries", "geography", "latest_attacker", "from", "to", "activity")
 
 	var everything overviewResponse
 	answer.decode(t, &everything)
@@ -1020,7 +1027,7 @@ func TestAttackersListing(t *testing.T) {
 		t.Fatalf("rows is not a JSON array: %v", err)
 	}
 	assertJSONKeys(t, "an attacker row", rawRows[0],
-		"ip", "machine_id", "machine_name", "country", "country_code", "geohash", "location",
+		"ip", "machine_id", "machine_name", "country", "country_code", "country_key", "geohash", "location",
 		"isp", "first_seen", "last_seen", "connections", "trapped_seconds", "status", "last_observed_at", "last_measured_activity_at", "has_undated_history", "first_observation_known")
 
 	narrowed := testHarness.request(http.MethodGet, fmt.Sprintf("/api/attackers?machines=%d", second.ID), nil)
@@ -1054,6 +1061,53 @@ func TestAttackersListing(t *testing.T) {
 	var rawCountries []json.RawMessage
 	countries.decode(t, &rawCountries)
 	assertJSONKeys(t, "a country count", rawCountries[0], "country", "country_code", "country_key", "count")
+}
+
+func TestAttackersExactIP(t *testing.T) {
+	h := newSignedInHarness(t)
+	first, second := h.seedMachine("first"), h.seedMachine("second")
+	now := time.Now().UTC().Add(-time.Minute)
+	err := h.store.ApplyScrape(context.Background(), store.ScrapeDelta{MachineID: first.ID, At: now, Attackers: []store.AttackerDelta{
+		{IPAddress: "192.0.2.1", CountryCode: "de", Connections: 1},
+		{IPAddress: "192.0.2.10", CountryCode: "de", Connections: 1},
+		{IPAddress: "192.0.2.100", CountryCode: "de", Connections: 1},
+		{IPAddress: "2001:db8::1", Connections: 1},
+		{IPAddress: "2001:db8::10", Connections: 1},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.seedScrape(second.ID, now, "192.0.2.1", "Germany", 2, 10)
+
+	for _, tc := range []struct {
+		query, wantIP         string
+		total, distinct, rows int
+	}{
+		{"q=192.0.2.1", "", 4, 3, 4},
+		{"ip=192.0.2.1", "192.0.2.1", 2, 1, 2},
+		{"ip=::ffff:192.0.2.1&per_page=1&page=2", "192.0.2.1", 2, 1, 1},
+		{"ip=192.0.2.1&country_key=code:DE", "192.0.2.1", 1, 1, 1},
+		{fmt.Sprintf("ip=192.0.2.1&country_key=code:DE&machines=%d", second.ID), "", 0, 0, 0},
+		{"ip=2001:0DB8:0:0:0:0:0:1", "2001:db8::1", 1, 1, 1},
+		{"ip=192.0.2.2", "", 0, 0, 0},
+	} {
+		answer := h.request(http.MethodGet, "/api/attackers?"+tc.query, nil)
+		assertStatus(t, tc.query, answer, http.StatusOK)
+		var page attackerPageResponse
+		answer.decode(t, &page)
+		if page.Total != tc.total || page.DistinctIPs != tc.distinct || len(page.Rows) != tc.rows {
+			t.Errorf("%s: total=%d distinct=%d rows=%d, want %d/%d/%d", tc.query, page.Total, page.DistinctIPs, len(page.Rows), tc.total, tc.distinct, tc.rows)
+		}
+		for _, row := range page.Rows {
+			if tc.wantIP != "" && row.IPAddress != tc.wantIP {
+				t.Errorf("%s returned %q, want only %q", tc.query, row.IPAddress, tc.wantIP)
+			}
+		}
+	}
+	for _, query := range []string{"ip=", "ip=192.0.2.", "ip=%zz", "ip=fe80::1%25eth0", "ip=192.0.2.1&ip=192.0.2.10", "ip=192.0.2.1&q=192."} {
+		answer := h.request(http.MethodGet, "/api/attackers?"+query, nil)
+		assertStatus(t, query, answer, http.StatusBadRequest)
+	}
 }
 
 // The chips on the attackers page and the donut beside the map answer the same
@@ -1238,7 +1292,8 @@ func TestGeographyEndpointsReportPlacedAttackers(t *testing.T) {
 		t.Fatalf("unique_attackers=%d countries=%d, want 3 and 2",
 			summary.UniqueAttackers, summary.Countries)
 	}
-	if summary.LatestAttacker == nil || summary.LatestAttacker.CountryCode == "" {
+	if summary.LatestAttacker == nil || summary.LatestAttacker.CountryCode == "" ||
+		summary.LatestAttacker.CountryKey != "code:"+summary.LatestAttacker.CountryCode {
 		t.Fatalf("latest_attacker is %+v, want the enriched newest catch", summary.LatestAttacker)
 	}
 }

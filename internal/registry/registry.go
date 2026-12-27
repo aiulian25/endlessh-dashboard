@@ -27,14 +27,6 @@ func (s *Service) List(ctx context.Context) ([]store.Machine, error) {
 	return s.store.ListMachines(ctx)
 }
 
-func (s *Service) ListEnabled(ctx context.Context) ([]store.Machine, error) {
-	return s.store.ListEnabledMachines(ctx)
-}
-
-func (s *Service) Get(ctx context.Context, id int64) (store.Machine, error) {
-	return s.store.GetMachine(ctx, id)
-}
-
 func (s *Service) Create(ctx context.Context, input MachineInput) (store.Machine, error) {
 	if err := s.checkShape(&input); err != nil {
 		return store.Machine{}, err

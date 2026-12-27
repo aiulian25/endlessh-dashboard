@@ -28,8 +28,14 @@ const (
 )
 
 var (
-	ErrBackupNotFound    = errors.New("backup not found")
-	ErrInvalidBackupName = errors.New("invalid backup name")
+	ErrBackupNotFound = errors.New("backup not found")
+	// ErrRestoreAlreadyStaged protects the recovery point the operator already
+	// chose: it stays the one applied at the next start.
+	ErrRestoreAlreadyStaged = errors.New("a restore is already staged")
+	// ErrRestoreOutcomeUnknown means the staged file could be neither made
+	// durable nor withdrawn, so the next start may or may not apply it.
+	ErrRestoreOutcomeUnknown = errors.New("the restore may or may not have been staged")
+	ErrInvalidBackupName     = errors.New("invalid backup name")
 	// ErrDatabaseTooNew marks a file this build cannot safely adopt. It is a
 	// sentinel so the API can say why rather than reporting a generic failure:
 	// the operator who hits this has downgraded an image, and the version
@@ -66,6 +72,7 @@ type backupFileOperations struct {
 	sync          func(string) error
 	publish       func(string, string) error
 	syncDirectory func(string) error
+	withdraw      func(string) error
 }
 
 func syncBackupFile(path string) error {
@@ -103,7 +110,7 @@ func NewBackupManager(store *Store, directory, databasePath string, keepLast int
 				_, err := store.database.ExecContext(ctx, "VACUUM INTO ?", path)
 				return err
 			},
-			chmod: os.Chmod, sync: syncBackupFile, publish: os.Link, syncDirectory: syncBackupDirectory,
+			chmod: os.Chmod, sync: syncBackupFile, publish: os.Link, syncDirectory: syncBackupDirectory, withdraw: os.Remove,
 		},
 	}
 }
@@ -166,7 +173,7 @@ func (m *BackupManager) Create(ctx context.Context) (BackupInfo, error) {
 		return BackupInfo{}, fmt.Errorf("inspect backup destination: %w", err)
 	}
 
-	temporary, err := os.CreateTemp(m.directory, ".snapshot-*")
+	temporary, err := os.CreateTemp(m.directory, snapshotTempPattern)
 	if err != nil {
 		return BackupInfo{}, err
 	}
@@ -304,7 +311,7 @@ func (m *BackupManager) Delete(name string) error {
 func (m *BackupManager) StageRestore(name string) error {
 	m.creating.Lock()
 	defer m.creating.Unlock()
-	if err := checkRestoreIdle(m.databasePath); err != nil {
+	if err := m.restoreSlotFree(); err != nil {
 		return err
 	}
 	source, err := m.Path(name)
@@ -314,7 +321,50 @@ func (m *BackupManager) StageRestore(name string) error {
 	if err := VerifyDatabaseFile(source); err != nil {
 		return err
 	}
-	return copyFile(source, m.databasePath+restorePendingExt)
+	return m.publishRestore(source)
+}
+
+// Previous describes the database the last confirmed restore replaced, and
+// reports whether there is one. It is the copy that undoes that restore.
+func (m *BackupManager) Previous() (BackupInfo, bool, error) {
+	path := m.databasePath + restorePreviousExt
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return BackupInfo{}, false, nil
+	}
+	if err != nil {
+		return BackupInfo{}, false, fmt.Errorf("stat the pre-restore database: %w", err)
+	}
+	return BackupInfo{Name: filepath.Base(path), Size: info.Size(), CreatedAt: info.ModTime().UTC()}, true, nil
+}
+
+// PreviousPath is where the pre-restore database lives, for download.
+func (m *BackupManager) PreviousPath() (string, error) {
+	if _, found, err := m.Previous(); err != nil {
+		return "", err
+	} else if !found {
+		return "", ErrBackupNotFound
+	}
+	return m.databasePath + restorePreviousExt, nil
+}
+
+// StagePreviousRestore stages the pre-restore database through the same checks
+// as any other backup. The staged file is a copy, so the confirmed restore can
+// replace .previous with the database it is about to undo.
+func (m *BackupManager) StagePreviousRestore() error {
+	m.creating.Lock()
+	defer m.creating.Unlock()
+	if err := m.restoreSlotFree(); err != nil {
+		return err
+	}
+	source, err := m.PreviousPath()
+	if err != nil {
+		return err
+	}
+	if err := VerifyDatabaseFile(source); err != nil {
+		return err
+	}
+	return m.publishRestore(source)
 }
 
 // StageRestoreFromReader accepts an uploaded database file, verifying it before
@@ -322,13 +372,13 @@ func (m *BackupManager) StageRestore(name string) error {
 func (m *BackupManager) StageRestoreFromReader(reader io.Reader) error {
 	m.creating.Lock()
 	defer m.creating.Unlock()
-	if err := checkRestoreIdle(m.databasePath); err != nil {
+	if err := m.restoreSlotFree(); err != nil {
 		return err
 	}
 	if err := m.EnsureDirectory(); err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(m.directory, "upload-*.db")
+	temporary, err := os.CreateTemp(m.directory, uploadTempPattern)
 	if err != nil {
 		return fmt.Errorf("stage upload: %w", err)
 	}
@@ -350,7 +400,7 @@ func (m *BackupManager) StageRestoreFromReader(reader io.Reader) error {
 	if err := VerifyDatabaseFile(temporaryPath); err != nil {
 		return err
 	}
-	return copyFile(temporaryPath, m.databasePath+restorePendingExt)
+	return m.publishRestore(temporaryPath)
 }
 
 // removeSidecars deletes the -wal and -shm files SQLite writes beside a
@@ -426,19 +476,38 @@ func backupTimestamp(name string, fallback time.Time) time.Time {
 	return parsed.UTC()
 }
 
-// copyFile writes through a temporary file and renames it into place, so a
-// failure part-way (a full disk, most likely) can never leave a truncated file
-// at the destination. That matters most for the staged restore: a half-written
-// .restore file would fail verification at every subsequent start, leaving the
-// dashboard unable to boot until someone deleted it by hand.
-func copyFile(source, destination string) error {
+// restoreSlotFree reports whether a restore may be staged. One is enough: a
+// second would replace the recovery point the operator was already told is
+// staged. Callers hold m.creating, so the answer holds until they publish.
+func (m *BackupManager) restoreSlotFree() error {
+	if err := checkRestoreIdle(m.databasePath); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(m.databasePath + restorePendingExt); err == nil {
+		return ErrRestoreAlreadyStaged
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// publishRestore writes through a temporary file and renames it into place, so
+// a failure part-way (a full disk, most likely) can never leave a truncated
+// file at the destination: a half-written .restore file would fail verification
+// at every subsequent start.
+//
+// The rename makes the file visible before the directory entry is durable. If
+// that last step fails the file is withdrawn, because an error returned while
+// the file stays in place would still be applied at the next start.
+func (m *BackupManager) publishRestore(source string) error {
+	destination := m.databasePath + restorePendingExt
 	input, err := os.Open(source)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", source, err)
 	}
 	defer input.Close()
 
-	output, err := os.CreateTemp(filepath.Dir(destination), filepath.Base(destination)+".partial-*")
+	output, err := os.CreateTemp(filepath.Dir(destination), filepath.Base(destination)+partialTempSuffix)
 	if err != nil {
 		return fmt.Errorf("create %s: %w", destination, err)
 	}
@@ -463,5 +532,12 @@ func copyFile(source, destination string) error {
 	if err := os.Rename(temporaryPath, destination); err != nil {
 		return fmt.Errorf("finalise %s: %w", destination, err)
 	}
-	return syncBackupDirectory(filepath.Dir(destination))
+	syncErr := m.files.syncDirectory(filepath.Dir(destination))
+	if syncErr == nil {
+		return nil
+	}
+	if err := m.files.withdraw(destination); err != nil {
+		return fmt.Errorf("%w: sync %s: %v; withdraw: %v", ErrRestoreOutcomeUnknown, destination, syncErr, err)
+	}
+	return fmt.Errorf("stage %s: %w", destination, syncErr)
 }

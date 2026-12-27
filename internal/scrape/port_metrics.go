@@ -1,9 +1,9 @@
 package scrape
 
 import (
-	"endlessh-dashboard/internal/store"
-	"strings"
 	"time"
+
+	"endlessh-dashboard/internal/store"
 )
 
 func portOfTotal(key string) string {
@@ -14,28 +14,31 @@ func portOfTotal(key string) string {
 	return port
 }
 
-// Evaluate each port's four families independently: a disappearing/new/reset
-// port must not erase continuity evidence for another port.
-func portObservationCoverage(state store.ScrapeState, machine store.Machine, at time.Time, snapshot Snapshot, port string, gap time.Duration) *store.ScrapeCoverage {
-	subset := Snapshot{Totals: map[string]float64{}}
-	local := state
-	local.Counters = map[string]float64{}
-	local.CounterTimes = map[string]time.Time{}
-	for key, value := range snapshot.Totals {
-		if portOfTotal(key) == port {
-			subset.Totals[key] = value
+type portSample struct {
+	store.PortDelta
+	totals map[string]float64
+	times  map[string]time.Time
+}
+
+// LoadScrapeState indexes only aggregate keys in CounterTimes. Partition those
+// timestamps once and keep Counters shared for direct previous-value lookups.
+// A missing family can affect its own port's continuity, never another port's.
+func portDeltas(samples map[string]*portSample, state store.ScrapeState, machine store.Machine, at time.Time, gap time.Duration) []store.PortDelta {
+	for key, stamp := range state.CounterTimes {
+		if sample := samples[portOfTotal(key)]; sample != nil {
+			sample.times[key] = stamp
 		}
 	}
-	for key, value := range state.Counters {
-		if strings.HasPrefix(key, "total:") && portOfTotal(key) == port {
-			local.Counters[key] = value
-			local.CounterTimes[key] = state.CounterTimes[key]
+	deltas := make([]store.PortDelta, 0, len(samples))
+	for _, sample := range samples {
+		state.CounterTimes = sample.times
+		coverage := observationCoverage(state, machine, at, Snapshot{Totals: sample.totals}, gap)
+		if !state.PortCollectionStarted {
+			coverage.Complete = false
+			coverage.From = nil
 		}
+		sample.Coverage = coverage
+		deltas = append(deltas, sample.PortDelta)
 	}
-	c := observationCoverage(local, machine, at, subset, gap)
-	if !state.PortCollectionStarted {
-		c.Complete = false
-		c.From = nil
-	}
-	return c
+	return deltas
 }

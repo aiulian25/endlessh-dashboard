@@ -96,5 +96,11 @@ func (s *Store) FinishEnrichment(ctx context.Context, result EnrichmentResult) e
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if result.Location != nil {
+		s.geographyRevision.Add(1)
+	}
+	return nil
 }

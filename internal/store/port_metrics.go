@@ -109,7 +109,12 @@ func savePortRollups(ctx context.Context, tx *sql.Tx, d ScrapeDelta) error {
 			hi = d.At.Unix()
 		}
 		if failures > 0 && p.Coverage != nil && p.Coverage.From != nil {
-			lo = p.Coverage.From.Unix()
+			// A port absent from the last whole-machine sample was last read
+			// before it, so its own earlier bound must survive.
+			from := p.Coverage.From.Unix()
+			if earliest, known := lo.(int64); !known || from < earliest {
+				lo = from
+			}
 			hi = d.At.Unix()
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO port_rollups(machine_id,generation,port,bucket,opens,closes,bytes_sent,trapped_seconds,attempts,successes,uncertain_from,uncertain_to)

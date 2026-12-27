@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -69,5 +70,27 @@ func TestRestoreRemainsUnconfirmedWhenListenerStartupFails(t *testing.T) {
 	machines, err := recovered.ListMachines(ctx)
 	if err != nil || len(machines) != 2 {
 		t.Fatalf("startup failure lost old generation: %+v %v", machines, err)
+	}
+}
+
+func TestRunUntilStoppedRerunsOnlyForARestore(t *testing.T) {
+	failure := errors.New("listener failed")
+	for name, outcomes := range map[string][]error{
+		"clean stop":          {nil},
+		"failure":             {failure},
+		"restore then stop":   {errRestoreRestart, nil},
+		"two restores, fails": {errRestoreRestart, errRestoreRestart, failure},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runs := 0
+			err := runUntilStopped(func() error {
+				outcome := outcomes[runs]
+				runs++
+				return outcome
+			})
+			if runs != len(outcomes) || err != outcomes[len(outcomes)-1] {
+				t.Fatalf("ran %d times and returned %v, want %d runs ending in %v", runs, err, len(outcomes), outcomes[len(outcomes)-1])
+			}
+		})
 	}
 }

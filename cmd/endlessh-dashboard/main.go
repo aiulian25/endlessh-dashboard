@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -60,9 +61,26 @@ func main() {
 		return
 	}
 
-	if err := run(); err != nil {
+	if err := runUntilStopped(run); err != nil {
 		bootstrapLogger.Error("fatal", "error", err)
 		os.Exit(configurationErrorCode)
+	}
+}
+
+// errRestoreRestart is how one run asks for the next: a restore was staged and
+// every shared resource has been closed, so the database can be swapped.
+var errRestoreRestart = errors.New("restarting to apply a staged restore")
+
+// runUntilStopped starts the application again after a restore, in the same
+// process. A staged restore is applied at the top of a run, so without this the
+// dashboard would stay down until a supervisor happened to restart it, and one
+// that restarts only on failure never would: the exit is a clean one.
+func runUntilStopped(runOnce func() error) error {
+	for {
+		err := runOnce()
+		if !errors.Is(err, errRestoreRestart) {
+			return err
+		}
 	}
 }
 
@@ -98,6 +116,10 @@ func run() error {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: configuration.LogLevel}))
 
 	if err := os.MkdirAll(configuration.DataDirectory, dataDirectoryMode); err != nil {
+		return err
+	}
+
+	if _, err := store.UseScratchDirectory(configuration.DataDirectory); err != nil {
 		return err
 	}
 
@@ -173,6 +195,14 @@ func run() error {
 	if err := backupManager.EnsureDirectory(); err != nil {
 		return err
 	}
+	// Leftovers cost disk space, not correctness, so a failure here is reported and startup goes on.
+	reclaimed, err := backupManager.ReclaimAbandoned()
+	if err != nil {
+		logger.Warn("could not remove abandoned working files", "error", err)
+	}
+	if reclaimed > 0 {
+		logger.Info("removed working files left by an interrupted run", "count", reclaimed)
+	}
 
 	poller := scrape.NewPoller(dataStore, validator, geoResolver, logger,
 		configuration.ScrapeInterval, configuration.ScrapeTimeout, configuration.ScrapeConcurrency)
@@ -213,6 +243,13 @@ func run() error {
 		{name: "geography", run: enricher.Run},
 	}, logger, shutdownGracePeriod)
 	closeSharedResources = safeToClose
+	// A signal cancels the root context and a listener failure returns an error,
+	// so a clean, uncancelled return can only be the restore handler's request.
+	// A signal that races it wins: the staged file is applied at the next start.
+	restoreRequested := err == nil && safeToClose && rootContext.Err() == nil
+	if restoreRequested {
+		return errRestoreRestart
+	}
 	return err
 }
 

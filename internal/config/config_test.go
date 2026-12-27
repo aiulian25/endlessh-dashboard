@@ -3,6 +3,7 @@ package config
 import (
 	"log/slog"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -335,5 +336,57 @@ func TestOnlineEndpointValidationDoesNotExposeSecrets(t *testing.T) {
 		if !strings.Contains(err.Error(), EnvGeoIPOnlineEndpoint) {
 			t.Fatalf("missing configuration key: %v", err)
 		}
+	}
+}
+
+// Every consumer of the data directory builds file paths and SQLite addresses
+// from it, and a relative one is read differently by each of them.
+func TestDataDirectoryIsResolvedToAnAbsolutePath(t *testing.T) {
+	working := t.TempDir()
+	t.Chdir(working)
+	t.Setenv(EnvDataDirectory, "./data")
+
+	configuration, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := filepath.Join(working, "data")
+	if configuration.DataDirectory != want || configuration.DatabasePath() != filepath.Join(want, databaseFileName) {
+		t.Fatalf("data directory = %q, database = %q, want them under %q", configuration.DataDirectory, configuration.DatabasePath(), want)
+	}
+
+	t.Setenv(EnvDataDirectory, "/srv/endlessh")
+	if configuration, err = Load(); err != nil || configuration.DataDirectory != "/srv/endlessh" {
+		t.Fatalf("an absolute directory changed: %q, %v", configuration.DataDirectory, err)
+	}
+}
+
+func TestRetentionDaysDefaultAndBounds(t *testing.T) {
+	// 106752 days is the first value whose length in nanoseconds no longer fits
+	// a time.Duration; unbounded, the prune cutoff wrapped into the future and
+	// the whole history counted as expired.
+	for _, c := range []struct {
+		value string
+		want  int
+	}{{"", 365}, {"1", 1}, {"36500", 36500}, {"0", 0}, {"-1", 0}, {"36501", 0}, {"106752", 0}, {"9223372036854775807", 0}} {
+		t.Run(c.value, func(t *testing.T) {
+			t.Setenv(EnvDataDirectory, t.TempDir())
+			if c.value != "" {
+				t.Setenv(EnvRetentionDays, c.value)
+			}
+			got, err := Load()
+			if c.want == 0 {
+				if err == nil {
+					t.Fatalf("%s=%s was accepted as %d days", EnvRetentionDays, c.value, got.RetentionDays)
+				}
+				return
+			}
+			if err != nil || got.RetentionDays != c.want {
+				t.Fatalf("RetentionDays = %v, %v; want %d", got, err, c.want)
+			}
+			if window := time.Duration(got.RetentionDays) * 24 * time.Hour; window <= 0 {
+				t.Fatalf("a %d-day window overflows to %v", got.RetentionDays, window)
+			}
+		})
 	}
 }

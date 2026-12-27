@@ -1289,20 +1289,6 @@ func TestSessions(t *testing.T) {
 	if err := store.DeleteSession(ctx, "live-token"); err != nil {
 		t.Errorf("deleting a missing session = %v, want nil", err)
 	}
-
-	for _, token := range []string{"a", "b"} {
-		if err := store.CreateSession(ctx, Session{
-			TokenHash: token, UserID: user.ID, CSRFToken: token,
-			CreatedAt: now, ExpiresAt: now.Add(time.Hour),
-		}, user.PasswordHash); err != nil {
-			t.Fatalf("CreateSession(%s): %v", token, err)
-		}
-	}
-	if err := store.DeleteSessionsForUser(ctx, user.ID); err != nil {
-		t.Fatalf("DeleteSessionsForUser: %v", err)
-	}
-	assertInt(t, "sessions left for the user",
-		scanInt(t, store, "SELECT COUNT(*) FROM sessions WHERE user_id = ?", user.ID), 0)
 	assertInt(t, "other user's session survives",
 		scanInt(t, store, "SELECT COUNT(*) FROM sessions WHERE user_id = ?", other.ID), 1)
 }

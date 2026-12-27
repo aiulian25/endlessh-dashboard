@@ -68,7 +68,7 @@ func TestCoverageZeroOutageRecoveryRestartAndSeriesLoss(t *testing.T) {
 	apply(restarted, 375, 160, &missing)
 	apply(restarted, 390, 170, nil)
 	apply(restarted, 405, 1, nil)
-	points, err := db.TimeSeries(ctx, []store.Machine{m}, at, at.Add(8*time.Minute), 60)
+	points, err := readChartSeries(ctx, db, []store.Machine{m}, at, at.Add(8*time.Minute), 60, "")
 	if err != nil {
 		t.Fatal(err)
 	}

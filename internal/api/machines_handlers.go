@@ -27,8 +27,7 @@ const (
 	activityBucketSeconds = 300
 )
 
-type machineResponse struct {
-	ActivityCoverage         []string   `json:"activity_coverage"`
+type machineIdentityResponse struct {
 	ActivityThresholdSeconds float64    `json:"activity_threshold_seconds"`
 	ID                       int64      `json:"id"`
 	Name                     string     `json:"name"`
@@ -42,10 +41,23 @@ type machineResponse struct {
 	LastOKAt                 *time.Time `json:"last_ok_at"`
 	ConsecutiveFailures      int        `json:"consecutive_failures"`
 	LastError                string     `json:"last_error"`
-	TrappedNow               int        `json:"trapped_now"`
-	Activity                 []float64  `json:"activity"`
 	Colour                   string     `json:"colour"`
 	TargetChangedAt          *time.Time `json:"target_changed_at,omitempty"`
+}
+
+type machineResponse struct {
+	machineIdentityResponse
+	TrappedNow       int                        `json:"trapped_now"`
+	Activity         []float64                  `json:"activity"`
+	ActivityCoverage []string                   `json:"activity_coverage"`
+	Collection       *machineCollectionResponse `json:"collection,omitempty"`
+}
+
+type machineCollectionResponse struct {
+	Baseline       bool `json:"baseline"`
+	Sampled        bool `json:"sampled"`
+	UndatedIPs     bool `json:"undated_ips"`
+	MeasuredGrowth bool `json:"measured_growth"`
 }
 
 type machineRequest struct {
@@ -105,10 +117,25 @@ func (s *Server) handleReorderMachines(writer http.ResponseWriter, request *http
 }
 
 func (s *Server) handleListMachines(writer http.ResponseWriter, request *http.Request) {
-	machines, err := s.registry.List(request.Context())
+	// Selection and routing only need the registry, even for disabled history.
+	identity := request.URL.Query().Get("view") == "identity"
+	list := s.store.ListMachinesWithCollection
+	if identity {
+		list = s.listMachines
+	}
+	machines, err := list(request.Context())
 	if err != nil {
 		s.logger.Error("list machines", "error", err)
 		writeError(writer, http.StatusInternalServerError, "could not load the machine list")
+		return
+	}
+
+	if identity {
+		responses := make([]machineIdentityResponse, 0, len(machines))
+		for _, machine := range machines {
+			responses = append(responses, toMachineIdentity(machine, s.config.StaleClientThreshold().Seconds()))
+		}
+		writeJSON(writer, http.StatusOK, responses)
 		return
 	}
 
@@ -211,8 +238,8 @@ func (s *Server) writeRegistryError(writer http.ResponseWriter, err error, fallb
 	return true
 }
 
-func toMachineResponse(machine store.Machine, trappedNow int, activity []float64, thresholdSeconds float64) machineResponse {
-	return machineResponse{ActivityThresholdSeconds: thresholdSeconds,
+func toMachineIdentity(machine store.Machine, thresholdSeconds float64) machineIdentityResponse {
+	return machineIdentityResponse{ActivityThresholdSeconds: thresholdSeconds,
 		ID:                  machine.ID,
 		Name:                machine.Name,
 		Host:                machine.Host,
@@ -225,12 +252,23 @@ func toMachineResponse(machine store.Machine, trappedNow int, activity []float64
 		LastOKAt:            machine.LastOKAt,
 		ConsecutiveFailures: machine.ConsecutiveFailures,
 		LastError:           machine.LastError,
-		TrappedNow:          trappedNow,
-		Activity:            denseActivity(activity),
-		ActivityCoverage:    unknownActivityCoverage(),
 		Colour:              machine.Colour,
 		TargetChangedAt:     machine.TargetChangedAt,
 	}
+}
+
+func toMachineResponse(machine store.Machine, trappedNow int, activity []float64, thresholdSeconds float64) machineResponse {
+	response := machineResponse{
+		machineIdentityResponse: toMachineIdentity(machine, thresholdSeconds),
+		TrappedNow:              trappedNow,
+		Activity:                denseActivity(activity),
+		ActivityCoverage:        unknownActivityCoverage(),
+	}
+	if machine.Collection != nil {
+		collection := machineCollectionResponse(*machine.Collection)
+		response.Collection = &collection
+	}
+	return response
 }
 
 // denseActivity keeps the response contract the sparkline relies on: exactly

@@ -6,6 +6,7 @@ import (
 	"endlessh-dashboard/internal/ipidentity"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 )
@@ -31,6 +32,17 @@ type Overview struct {
 	// in the display window.
 	UniqueAttackers int64
 	Countries       int
+	Geography       GeographyCoverage
+}
+
+// GeographyCoverage counts measured activity before grouping places or
+// limiting results. An IP is covered if any selected row has the given field.
+type GeographyCoverage struct {
+	Rows           int64
+	CountryIPs     int64
+	CountryRows    int64
+	CoordinateIPs  int64
+	CoordinateRows int64
 }
 
 type SeriesPoint struct {
@@ -48,18 +60,13 @@ type SeriesPoint struct {
 	BytesSent       int64
 }
 
-type MachineSeries struct {
-	MachineID   int64
-	MachineName string
-	Points      []SeriesPoint
-}
-
 type AttackerRow struct {
 	MachineID              int64
 	MachineName            string
 	IPAddress              string
 	Country                string
 	CountryCode            string
+	CountryKey             string
 	Geohash                string
 	Location               string
 	ISP                    string
@@ -83,10 +90,12 @@ type AttackerFilter struct {
 	CountryKey      string
 	Status          string
 	Search          string
+	ExactIP         string // Canonical address for an investigation link.
 	SortColumn      string
 	SortDescending  bool
 	Page            int
 	PerPage         int
+	SkipCounts      bool // Only fetch the ranked rows. Total and DistinctIPs are unset.
 	ActiveSince     time.Time
 	ObservationOnly bool
 	Until           time.Time
@@ -145,7 +154,7 @@ type AttackerLocation struct {
 // attackerColumns is the row shape both attacker reads share, in the order
 // scanAttackerRow expects.
 const attackerColumns = `attackers.machine_id, machines.name, attackers.ip_address,
-		attackers.country, attackers.country_code, attackers.geohash,
+		attackers.country, attackers.country_code, COALESCE(` + countryKeySQL + `, ''), attackers.geohash,
 		attackers.location, attackers.isp, attackers.latitude, attackers.longitude,
 		attackers.first_seen, attackers.last_seen, attackers.last_activity_at,
 		attackers.connections, attackers.trapped_seconds, attackers.last_observed_at, attackers.last_measured_activity_at, attackers.has_undated_history, attackers.first_observation_known`
@@ -177,8 +186,16 @@ var attackerSortColumns = map[string]string{
 const defaultAttackerSort = "trapped_seconds"
 
 func (s *Store) Overview(ctx context.Context, machineIDs []int64, since, activeSince time.Time, until ...time.Time) (Overview, error) {
-	since = MinuteBoundary(since)
-	end := optionalUntil(until)
+	return s.overview(ctx, machineIDs, MinuteBoundary(since), activeSince, optionalUntil(until), false)
+}
+
+// CompactOverview leaves the two retained-population fields and both rollup
+// deltas unset. Window deltas on the dashboard use chart buckets instead.
+func (s *Store) CompactOverview(ctx context.Context, machineIDs []int64, since, activeSince time.Time, until ...time.Time) (Overview, error) {
+	return s.overview(ctx, machineIDs, MinuteBoundary(since), activeSince, optionalUntil(until), true)
+}
+
+func (s *Store) overview(ctx context.Context, machineIDs []int64, since, activeSince, end time.Time, compact bool) (Overview, error) {
 	overview := Overview{MachineCount: len(machineIDs)}
 	if len(machineIDs) == 0 {
 		return overview, nil
@@ -197,27 +214,29 @@ func (s *Store) Overview(ctx context.Context, machineIDs []int64, since, activeS
 		return Overview{}, fmt.Errorf("overview totals: %w", err)
 	}
 
-	distinct := s.database.QueryRowContext(ctx,
-		`SELECT COUNT(DISTINCT ip_address) FROM attackers WHERE `+machineFilter, args...)
-	if err := distinct.Scan(&overview.AttackersTrapped); err != nil {
-		return Overview{}, fmt.Errorf("overview attackers: %w", err)
-	}
-
 	rangeArgs := withArg(args, since.Unix())
-	upper := ""
-	newUpper := ""
 	if !end.IsZero() {
-		upper = " AND bucket < ?"
-		newUpper = " AND MIN(first_seen) < ?"
 		rangeArgs = append(rangeArgs, end.Unix())
 	}
-	windowed := s.database.QueryRowContext(ctx, `SELECT COALESCE(SUM(trapped_seconds),0),COALESCE(SUM(bytes_sent),0) FROM machine_rollups WHERE `+machineFilter+` AND bucket >= ?`+upper, rangeArgs...)
-	if err := windowed.Scan(&overview.TimeWastedDeltaSeconds, &overview.BytesSentDelta); err != nil {
-		return Overview{}, fmt.Errorf("overview window: %w", err)
-	}
-	newAttackers := s.database.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT ip_address FROM attackers WHERE `+machineFilter+` GROUP BY ip_address HAVING MIN(first_seen)>=? AND MIN(first_observation_known)=1`+newUpper+`)`, rangeArgs...)
-	if err := newAttackers.Scan(&overview.AttackersTrappedDelta); err != nil {
-		return Overview{}, fmt.Errorf("overview new attackers: %w", err)
+	if !compact {
+		distinct := s.database.QueryRowContext(ctx,
+			`SELECT COUNT(DISTINCT ip_address) FROM attackers WHERE `+machineFilter, args...)
+		if err := distinct.Scan(&overview.AttackersTrapped); err != nil {
+			return Overview{}, fmt.Errorf("overview attackers: %w", err)
+		}
+		upper, newUpper := "", ""
+		if !end.IsZero() {
+			upper = " AND bucket < ?"
+			newUpper = " AND MIN(first_seen) < ?"
+		}
+		windowed := s.database.QueryRowContext(ctx, `SELECT COALESCE(SUM(trapped_seconds),0),COALESCE(SUM(bytes_sent),0) FROM machine_rollups WHERE `+machineFilter+` AND bucket >= ?`+upper, rangeArgs...)
+		if err := windowed.Scan(&overview.TimeWastedDeltaSeconds, &overview.BytesSentDelta); err != nil {
+			return Overview{}, fmt.Errorf("overview window: %w", err)
+		}
+		newAttackers := s.database.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT ip_address FROM attackers WHERE `+machineFilter+` GROUP BY ip_address HAVING MIN(first_seen)>=? AND MIN(first_observation_known)=1`+newUpper+`)`, rangeArgs...)
+		if err := newAttackers.Scan(&overview.AttackersTrappedDelta); err != nil {
+			return Overview{}, fmt.Errorf("overview new attackers: %w", err)
+		}
 	}
 
 	trappedNow := s.database.QueryRowContext(ctx,
@@ -227,13 +246,24 @@ func (s *Store) Overview(ctx context.Context, machineIDs []int64, since, activeS
 		return Overview{}, fmt.Errorf("overview trapped now: %w", err)
 	}
 
-	// COUNT(DISTINCT ...) skips the NULL identity of an unknown country.
+	// The map and country chart can each include the same IP in multiple
+	// groups. Count covered IPs directly over the same rows as the denominator.
 	activityUpper := ""
 	if !end.IsZero() {
 		activityUpper = " AND last_measured_activity_at < ?"
 	}
-	inWindow := s.database.QueryRowContext(ctx, `SELECT COUNT(DISTINCT ip_address),COUNT(DISTINCT `+countryKeySQL+`) FROM attackers WHERE `+machineFilter+` AND last_measured_activity_at >= ?`+activityUpper, rangeArgs...)
-	if err := inWindow.Scan(&overview.UniqueAttackers, &overview.Countries); err != nil {
+	inWindow := s.database.QueryRowContext(ctx, `
+		SELECT COUNT(DISTINCT ip_address), COUNT(DISTINCT country_key), COUNT(*),
+		       COUNT(DISTINCT ip_address) FILTER (WHERE country_key IS NOT NULL), COUNT(country_key),
+		       COUNT(DISTINCT ip_address) FILTER (WHERE placed), COUNT(*) FILTER (WHERE placed)
+		FROM (
+			SELECT ip_address, `+countryKeySQL+` AS country_key,
+			       latitude IS NOT NULL AND longitude IS NOT NULL AS placed
+			FROM attackers WHERE `+machineFilter+` AND last_measured_activity_at >= ?`+activityUpper+`
+		)`, rangeArgs...)
+	geo := &overview.Geography
+	if err := inWindow.Scan(&overview.UniqueAttackers, &overview.Countries, &geo.Rows,
+		&geo.CountryIPs, &geo.CountryRows, &geo.CoordinateIPs, &geo.CoordinateRows); err != nil {
 		return Overview{}, fmt.Errorf("overview window attackers: %w", err)
 	}
 
@@ -278,47 +308,113 @@ func (s *Store) TrappedNowByMachine(ctx context.Context, activeSince time.Time) 
 	return counts, rows.Err()
 }
 
-// TimeSeries returns one dense series per machine: every series carries the same
-// bucket timestamps, with zero-filled gaps, so the chart can stack them directly.
-func (s *Store) TimeSeries(ctx context.Context, machines []Machine, from, to time.Time, bucketSeconds int) ([]MachineSeries, error) {
-	return s.timeSeries(ctx, machines, from, to, bucketSeconds, "")
+// VisitTimeSeries yields the unfiltered chart points in machine and then
+// bucket order, including gaps. A summary can fold them without retaining a
+// dense chart or inventing its own rules for clipped buckets and coverage.
+func (s *Store) VisitTimeSeries(ctx context.Context, machines []Machine, span TimeRange, bucketSeconds int, visit func(SeriesPoint)) error {
+	return s.VisitChartSeries(ctx, machines, span, bucketSeconds, "", func(_ int, p SeriesPoint) error {
+		visit(p)
+		return nil
+	})
 }
 
-func (s *Store) TimeSeriesForPort(ctx context.Context, machines []Machine, from, to time.Time, bucketSeconds int, port string) ([]MachineSeries, error) {
-	if err := ValidatePort(port); err != nil {
-		return nil, err
+// VisitChartSeries visits one source point at a time in machine and then
+// bucket order. Limit the sparse lookup table and SQL parameter count, even
+// for 90 days of five-minute buckets. All batches use one read snapshot.
+func (s *Store) VisitChartSeries(ctx context.Context, machines []Machine, span TimeRange, bucketSeconds int, port string, visit func(int, SeriesPoint) error) error {
+	if len(machines) == 0 {
+		return nil
 	}
-	return s.timeSeries(ctx, machines, from, to, bucketSeconds, port)
+	if port != "" {
+		if err := ValidatePort(port); err != nil {
+			return err
+		}
+	}
+	if bucketSeconds < 60 || bucketSeconds%60 != 0 {
+		return fmt.Errorf("chart bucket must be a whole number of minutes")
+	}
+	if span.To.Before(span.From) {
+		return fmt.Errorf("range end precedes start")
+	}
+	span = NewTimeRange(span.From, span.To)
+	from, to := span.From, span.To
+	if from.Equal(to) {
+		return nil
+	}
+	width := int64(bucketSeconds)
+	buckets := (to.Unix()-1)/width - from.Unix()/width + 1
+	batchSize := min(512, max(1, int(32768/buckets)))
+	tx, err := s.database.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	firstBucket := from.Unix() / width * width
+	for offset := 0; offset < len(machines); offset += batchSize {
+		limit := min(offset+batchSize, len(machines))
+		batch := machines[offset:limit]
+		values, err := readSeriesBatch(ctx, tx, batch, span, bucketSeconds, port)
+		if err != nil {
+			return err
+		}
+		// Once the final rows are in memory, return the connection before
+		// expanding gaps and folding points. Most requests need one batch.
+		if limit == len(machines) {
+			if err := tx.Commit(); err != nil {
+				return err
+			}
+		}
+		for i, machine := range batch {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			for bucket := firstBucket; bucket < to.Unix(); bucket += width {
+				point := values[bucketKey{machine.ID, bucket}]
+				start := time.Unix(bucket, 0).UTC()
+				end := start.Add(time.Duration(bucketSeconds) * time.Second)
+				point.At = start
+				point.To = end
+				if point.At.Before(from) {
+					point.At = from
+					point.Partial = true
+				}
+				if point.To.After(to) {
+					point.To = to
+					point.Partial = true
+				}
+				point.Coverage = "unknown"
+				if point.ObservedSeconds > 0 || point.Attempts > 0 {
+					point.Coverage = "incomplete"
+				}
+				if point.ObservedSeconds+0.000001 >= point.To.Sub(point.At).Seconds() {
+					point.Coverage = "complete"
+				}
+				if err := visit(offset+i, point); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
-func (s *Store) timeSeries(ctx context.Context, machines []Machine, from, to time.Time, bucketSeconds int, port string) ([]MachineSeries, error) {
-	if len(machines) == 0 || bucketSeconds <= 0 {
-		return nil, nil
-	}
+
+type bucketKey struct {
+	machineID int64
+	bucket    int64
+}
+
+func readSeriesBatch(ctx context.Context, tx *sql.Tx, machines []Machine, span TimeRange, bucketSeconds int, port string) (map[bucketKey]SeriesPoint, error) {
+	from, to := span.From, span.To
 	machineIDs := make([]int64, len(machines))
 	for index, machine := range machines {
 		machineIDs[index] = machine.ID
 	}
-
-	if bucketSeconds < 60 || bucketSeconds%60 != 0 {
-		return nil, fmt.Errorf("chart bucket must be a whole number of minutes")
-	}
-	if to.Before(from) {
-		return nil, fmt.Errorf("range end precedes start")
-	}
-	span := NewTimeRange(from, to)
-	from, to = span.From, span.To
-	firstBucket := from.Unix() / int64(bucketSeconds) * int64(bucketSeconds)
 	args := append(int64Args(machineIDs), from.Unix(), to.Unix())
 	table, coverageTable, portWhere := "machine_rollups", "scrape_coverage", ""
 	if port != "" {
 		table, coverageTable, portWhere = "port_rollups", "port_rollups", " AND port=?"
 		args = append(args, port)
 	}
-	tx, err := s.database.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
 	rows, err := tx.QueryContext(ctx,
 		`SELECT machine_id,
 				bucket / ? * ? AS aligned,
@@ -332,10 +428,6 @@ func (s *Store) timeSeries(ctx context.Context, machines []Machine, from, to tim
 	}
 	defer rows.Close()
 
-	type bucketKey struct {
-		machineID int64
-		bucket    int64
-	}
 	values := map[bucketKey]SeriesPoint{}
 	for rows.Next() {
 		var (
@@ -383,38 +475,7 @@ func (s *Store) timeSeries(ctx context.Context, machines []Machine, from, to tim
 		return nil, err
 	}
 
-	if err = tx.Commit(); err != nil {
-		return nil, err
-	}
-	series := make([]MachineSeries, 0, len(machines))
-	for _, machine := range machines {
-		machineSeries := MachineSeries{MachineID: machine.ID, MachineName: machine.Name}
-		for bucket := firstBucket; from.Before(to) && bucket < to.Unix(); bucket += int64(bucketSeconds) {
-			point := values[bucketKey{machine.ID, bucket}]
-			start := time.Unix(bucket, 0).UTC()
-			end := start.Add(time.Duration(bucketSeconds) * time.Second)
-			point.At = start
-			point.To = end
-			if point.At.Before(from) {
-				point.At = from
-				point.Partial = true
-			}
-			if point.To.After(to) {
-				point.To = to
-				point.Partial = true
-			}
-			point.Coverage = "unknown"
-			if point.ObservedSeconds > 0 || point.Attempts > 0 {
-				point.Coverage = "incomplete"
-			}
-			if point.ObservedSeconds+0.000001 >= point.To.Sub(point.At).Seconds() {
-				point.Coverage = "complete"
-			}
-			machineSeries.Points = append(machineSeries.Points, point)
-		}
-		series = append(series, machineSeries)
-	}
-	return series, nil
+	return values, nil
 }
 
 // RecentActivityByMachine returns the trapped seconds each machine recorded in
@@ -497,7 +558,10 @@ func (s *Store) ListAttackers(ctx context.Context, filter AttackerFilter) (Attac
 		conditions = append(conditions, "(attackers.country = ? OR attackers.country_code = ?)")
 		args = append(args, filter.Country, filter.Country)
 	}
-	if filter.Search != "" {
+	if filter.ExactIP != "" {
+		conditions = append(conditions, "attackers.ip_address = ?")
+		args = append(args, filter.ExactIP)
+	} else if filter.Search != "" {
 		conditions = append(conditions, "attackers.ip_address LIKE ?")
 		search := filter.Search
 		if canonical, err := ipidentity.Canonical(search); err == nil {
@@ -517,9 +581,38 @@ func (s *Store) ListAttackers(ctx context.Context, filter AttackerFilter) (Attac
 	}
 	where := " WHERE " + strings.Join(conditions, " AND ")
 
-	if err := s.database.QueryRowContext(ctx,
-		"SELECT COUNT(*),COUNT(DISTINCT ip_address) FROM attackers"+where, args...).Scan(&page.Total, &page.DistinctIPs); err != nil {
-		return AttackerPage{}, fmt.Errorf("count attackers: %w", err)
+	// Count and select from the same SQLite snapshot. A commit between the
+	// two statements must not change the position counted from the end.
+	query := s.database.QueryContext
+	if !filter.SkipCounts {
+		tx, err := s.database.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return AttackerPage{}, fmt.Errorf("begin attacker page: %w", err)
+		}
+		defer tx.Rollback()
+		query = tx.QueryContext
+		if err := tx.QueryRowContext(ctx,
+			"SELECT COUNT(*),COUNT(DISTINCT ip_address) FROM attackers"+where, args...).Scan(&page.Total, &page.DistinctIPs); err != nil {
+			return AttackerPage{}, fmt.Errorf("count attackers: %w", err)
+		}
+	}
+
+	// The store also accepts an omitted page as page one. Never let a large
+	// but valid page number wrap the offset back into the result.
+	index := max(1, filter.Page) - 1
+	if filter.PerPage <= 0 || index > math.MaxInt/filter.PerPage {
+		return page, nil
+	}
+	limit, offset := filter.PerPage, index*filter.PerPage
+	reverse := false
+	if !filter.SkipCounts {
+		if offset >= page.Total {
+			return page, nil
+		}
+		limit = min(limit, page.Total-offset)
+		if tail := page.Total - offset - limit; tail < offset {
+			offset, reverse = tail, true
+		}
 	}
 
 	sortColumn, ok := attackerSortColumns[filter.SortColumn]
@@ -531,14 +624,8 @@ func (s *Store) ListAttackers(ctx context.Context, filter AttackerFilter) (Attac
 		direction = "DESC"
 	}
 
-	offset := (filter.Page - 1) * filter.PerPage
-	if offset < 0 {
-		offset = 0
-	}
-
-	rows, err := s.database.QueryContext(ctx,
-		attackerPageQuery(where, sortColumn, direction),
-		append(args, filter.PerPage, offset)...)
+	rows, err := query(ctx, orderedAttackerPage(where, sortColumn, direction, reverse),
+		append(args, limit, offset)...)
 	if err != nil {
 		return AttackerPage{}, fmt.Errorf("list attackers: %w", err)
 	}
@@ -561,14 +648,22 @@ func (s *Store) ListAttackers(ctx context.Context, filter AttackerFilter) (Attac
 	return page, rows.Err()
 }
 
-// attackerPageQuery is shared with the offline benchmark's EXPLAIN capture.
 // Sort narrow keys before joining details to reduce large-OFFSET sort width.
 // Keep the final order explicit across joins. Fragments use allowlisted sorts.
-func attackerPageQuery(where, sortColumn, direction string) string {
+// Only the inner selection changes. Reverse every component, including ties
+// and SQLite's NULL ordering, then return the rows in the requested order.
+func orderedAttackerPage(where, sortColumn, direction string, reverse bool) string {
+	primary, tie := direction, "ASC"
+	if reverse {
+		primary, tie = "ASC", "DESC"
+		if direction == "ASC" {
+			primary = "DESC"
+		}
+	}
 	return `SELECT ` + attackerColumns + `
 		 FROM (SELECT attackers.machine_id, attackers.ip_address, attackers.` + sortColumn + ` AS sort_value
 		 FROM attackers` + where + `
-		 ORDER BY attackers.` + sortColumn + ` ` + direction + `, attackers.ip_address ASC, attackers.machine_id ASC
+		 ORDER BY attackers.` + sortColumn + ` ` + primary + `, attackers.ip_address ` + tie + `, attackers.machine_id ` + tie + `
 		 LIMIT ? OFFSET ?) AS page_keys
 		 JOIN attackers ON attackers.machine_id=page_keys.machine_id AND attackers.ip_address=page_keys.ip_address
 		 JOIN machines ON machines.id=attackers.machine_id
@@ -613,7 +708,7 @@ func scanAttackerRow(source rowScanner) (AttackerRow, int64, error) {
 		measuredAt     sql.NullInt64
 	)
 	if err := source.Scan(&row.MachineID, &row.MachineName, &row.IPAddress,
-		&row.Country, &row.CountryCode, &row.Geohash,
+		&row.Country, &row.CountryCode, &row.CountryKey, &row.Geohash,
 		&row.Location, &row.ISP, &latitude, &longitude,
 		&firstSeen, &lastSeen, &lastActivityAt,
 		&row.Connections, &row.TrappedSeconds, &lastObserved, &measuredAt, &row.HasUndatedHistory, &row.FirstObservationKnown); err != nil {
@@ -628,13 +723,14 @@ func scanAttackerRow(source rowScanner) (AttackerRow, int64, error) {
 	return row, lastActivityAt, nil
 }
 
-// GeoPoints returns the map's bubbles: attackers with a known coordinate,
-// grouped by that coordinate rounded to a city, busiest first.
-func (s *Store) GeoPoints(ctx context.Context, machineIDs []int64, since time.Time, until ...time.Time) ([]GeoPoint, error) {
+// GeoPointsWithTruncation returns the map's bubbles: attackers with a known
+// coordinate, grouped by that coordinate rounded to a city, busiest first. It
+// also reports whether the display limit excluded any eligible places.
+func (s *Store) GeoPointsWithTruncation(ctx context.Context, machineIDs []int64, since time.Time, until ...time.Time) ([]GeoPoint, bool, error) {
 	since = MinuteBoundary(since)
 	end := optionalUntil(until)
 	if len(machineIDs) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	args := append([]any{geoPointDecimalPlaces, geoPointDecimalPlaces}, int64Args(machineIDs)...)
 	// One address seen by three machines is one attacker but three sets of
@@ -647,8 +743,8 @@ func (s *Store) GeoPoints(ctx context.Context, machineIDs []int64, since time.Ti
 					 MIN(` + countryCodeSQL + `),
 					 COALESCE(` + countryKeySQL + `, ''),
 					 COUNT(DISTINCT ip_address),
-					 COALESCE(SUM(connections), 0),
-					 COALESCE(SUM(trapped_seconds), 0)
+					 endlessh_connection_sum(connections) AS connection_total,
+					 SUM(trapped_seconds) AS seconds_total
 			  FROM attackers
 			  WHERE machine_id IN (` + placeholders(len(machineIDs)) + `)
 				AND latitude IS NOT NULL AND longitude IS NOT NULL`
@@ -660,14 +756,18 @@ func (s *Store) GeoPoints(ctx context.Context, machineIDs []int64, since time.Ti
 		query += " AND last_measured_activity_at < ?"
 		args = append(args, end.Unix())
 	}
+	// A REAL sum can be infinite even when every input is finite. Exclude
+	// unrepresentable bubbles before they reach the JSON encoder or the cap.
 	query += ` GROUP BY bubble_latitude, bubble_longitude, ` + countryKeySQL + `
-			   ORDER BY SUM(connections) DESC, bubble_latitude ASC, bubble_longitude ASC
+			   HAVING connection_total IS NOT NULL AND seconds_total BETWEEN 0 AND ?
+			   ORDER BY connection_total DESC, bubble_latitude ASC, bubble_longitude ASC
 			   LIMIT ?`
-	args = append(args, maxGeoPoints)
+	// Read one extra group so exactly maxGeoPoints is still a complete map.
+	args = append(args, math.MaxFloat64, maxGeoPoints+1)
 
 	rows, err := s.database.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("geo points: %w", err)
+		return nil, false, fmt.Errorf("geo points: %w", err)
 	}
 	defer rows.Close()
 
@@ -677,18 +777,18 @@ func (s *Store) GeoPoints(ctx context.Context, machineIDs []int64, since time.Ti
 		if err := rows.Scan(&point.Latitude, &point.Longitude,
 			&point.Country, &point.CountryCode, &point.CountryKey,
 			&point.Attackers, &point.Connections, &point.TrappedSeconds); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		points = append(points, point)
 	}
-	return points, rows.Err()
+	if len(points) > maxGeoPoints {
+		return points[:maxGeoPoints], true, rows.Err()
+	}
+	return points, false, rows.Err()
 }
 
-// CountryTotals is the breakdown beside the map: distinct attackers and their
-// traffic per country, busiest first.
-func (s *Store) CountryTotals(ctx context.Context, machineIDs []int64, since time.Time, observation ...bool) ([]CountryTotal, error) {
-	return s.countryTotals(ctx, machineIDs, since, time.Time{}, len(observation) > 0 && observation[0])
-}
+// CountryTotalsInRange is the breakdown beside the map: distinct attackers and
+// their traffic per country, busiest first.
 func (s *Store) CountryTotalsInRange(ctx context.Context, machineIDs []int64, span TimeRange, observation bool) ([]CountryTotal, error) {
 	return s.countryTotals(ctx, machineIDs, span.From, span.To, observation)
 }
@@ -703,7 +803,7 @@ func (s *Store) countryTotals(ctx context.Context, machineIDs []int64, since, en
 					 MIN(` + countryCodeSQL + `),
 					 ` + countryKeySQL + `,
 					 COUNT(DISTINCT ip_address),
-					 COALESCE(SUM(connections), 0)
+					 endlessh_connection_sum(connections) AS connection_total
 			  FROM attackers
 			  WHERE machine_id IN (` + placeholders(len(machineIDs)) + `) AND (` + countryKeySQL + `) IS NOT NULL`
 	if !since.IsZero() {
@@ -723,7 +823,8 @@ func (s *Store) countryTotals(ctx context.Context, machineIDs []int64, since, en
 		args = append(args, end.Unix())
 	}
 	query += ` GROUP BY ` + countryKeySQL + `
-			   ORDER BY COUNT(DISTINCT ip_address) DESC, SUM(connections) DESC, ` + countryKeySQL + ` ASC
+			   HAVING connection_total IS NOT NULL
+			   ORDER BY COUNT(DISTINCT ip_address) DESC, connection_total DESC, ` + countryKeySQL + ` ASC
 			   LIMIT ?`
 	args = append(args, maxCountryTotals)
 
@@ -744,40 +845,7 @@ func (s *Store) countryTotals(ctx context.Context, machineIDs []int64, since, en
 	return totals, rows.Err()
 }
 
-// AttackersMissingLocation lists addresses no source has placed yet, newest
-// sighting first, one row per address however many machines met it.
-func (s *Store) AttackersMissingLocation(ctx context.Context, limit int) ([]MissingLocation, error) {
-	if limit <= 0 {
-		return nil, nil
-	}
-	// Two kinds of row need a lookup. One has no location at all. The other was
-	// placed from the tarpit's own labels, which carry a country name and a
-	// geohash but never an ISO code or a network operator — so it has a location
-	// and still cannot show a country badge or say who owns the address.
-	rows, err := s.database.QueryContext(ctx,
-		`SELECT MIN(machine_id), ip_address
-		 FROM attackers
-		 WHERE location = '' OR country_code = ''
-		 GROUP BY ip_address
-		 ORDER BY MAX(last_seen) DESC
-		 LIMIT ?`, limit)
-	if err != nil {
-		return nil, fmt.Errorf("attackers missing location: %w", err)
-	}
-	defer rows.Close()
-
-	var missing []MissingLocation
-	for rows.Next() {
-		var entry MissingLocation
-		if err := rows.Scan(&entry.MachineID, &entry.IPAddress); err != nil {
-			return nil, err
-		}
-		missing = append(missing, entry)
-	}
-	return missing, rows.Err()
-}
-
-// SetAttackerLocation writes a resolved place to every machine's copy of that
+// setAttackerLocation writes a resolved place to every machine's copy of that
 // address: geography is a property of the address, not of the machine that
 // happened to see it. Like the scrape upsert, it never replaces a known value
 // with an empty one.
@@ -790,14 +858,6 @@ func (s *Store) AttackersMissingLocation(ctx context.Context, limit int) ([]Miss
 // tarpit label carries — the ISO code, the network operator and the coordinate,
 // which is why such a row was queued for lookup at all — are written whenever
 // the resolver has them.
-func (s *Store) SetAttackerLocation(ctx context.Context, ipAddress string, location AttackerLocation) error {
-	canonical, err := ipidentity.Canonical(ipAddress)
-	if err != nil {
-		return err
-	}
-	return setAttackerLocation(ctx, s.database, canonical, location)
-}
-
 func setAttackerLocation(ctx context.Context, writer transactionExecer, ipAddress string, location AttackerLocation) error {
 	_, err := writer.ExecContext(ctx,
 		`UPDATE attackers SET

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -35,14 +36,29 @@ const (
 
 type Store struct {
 	database *sql.DB
+
+	// Scoped to one open database. Restore and migration run before a new
+	// API server starts, so no cached read can cross a database replacement.
+	registryRevision  atomic.Uint64
+	geographyRevision atomic.Uint64
 }
 
-func Open(path string) (*Store, error) {
-	dataSource := fmt.Sprintf(
+// RegistryRevision changes after commits affecting ListMachines.
+func (s *Store) RegistryRevision() uint64 { return s.registryRevision.Load() }
+
+// GeographyRevision covers measured and observed geography, including labels
+// filled in by enrichment without a fresh scrape.
+func (s *Store) GeographyRevision() uint64 { return s.geographyRevision.Load() }
+
+func dataSource(path string) string {
+	return fmt.Sprintf(
 		"file:%s?_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)",
 		path, busyTimeoutMillis,
 	)
-	database, err := sql.Open(driverName, dataSource)
+}
+
+func Open(path string) (*Store, error) {
+	database, err := sql.Open(driverName, dataSource(path))
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}

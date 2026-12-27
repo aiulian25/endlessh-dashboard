@@ -64,6 +64,10 @@ func (s *Server) handleLogout(writer http.ResponseWriter, request *http.Request)
 	if cookie, err := request.Cookie(SessionCookieName); err == nil {
 		if err := s.auth.Logout(request.Context(), cookie.Value); err != nil {
 			s.logger.Error("logout", "error", err)
+			// Keep the cookie until revocation succeeds so the browser can retry
+			// instead of losing its only handle to a still-valid session.
+			writeError(writer, http.StatusInternalServerError, "could not sign you out; please try again")
+			return
 		}
 	}
 	s.clearSessionCookie(writer, request)

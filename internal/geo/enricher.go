@@ -169,16 +169,6 @@ func (e *Enricher) resolveAttempt(ctx context.Context, ip string) (*store.Attack
 	return &result, "resolved", nil
 }
 
-// resolve asks the cheap offline source first and only then the one that costs
-// a request to a third party.
-func (e *Enricher) resolve(ctx context.Context, ipAddress string) (store.AttackerLocation, bool) {
-	location, _, err := e.resolveAttempt(ctx, ipAddress)
-	if err != nil || location == nil {
-		return store.AttackerLocation{}, false
-	}
-	return *location, true
-}
-
 func attackerLocation(location Location) store.AttackerLocation {
 	return store.AttackerLocation{
 		Country:     location.Country,

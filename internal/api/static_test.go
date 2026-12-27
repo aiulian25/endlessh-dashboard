@@ -75,7 +75,7 @@ func TestStaticAssetRangeRequests(t *testing.T) {
 // The browser fixture serves files from disk; verify that the shipped binary's
 // static handler serves the new lifecycle dependency rather than the HTML shell.
 func TestRequestLifecycleModuleIsServed(t *testing.T) {
-	for _, name := range []string{"requests.js", "panel-state.js", "navigation.js", "focus.js"} {
+	for _, name := range []string{"requests.js", "panel-state.js", "navigation.js", "focus.js", "scope.js", "time-range.js", "opens-comparison.js", "review.js"} {
 		t.Run(name, func(t *testing.T) {
 			expected, err := web.Files.ReadFile(name)
 			if err != nil {

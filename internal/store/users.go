@@ -159,16 +159,6 @@ func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
 	return nil
 }
 
-// DeleteSessionsForUser revokes a user's sessions without changing credentials.
-// Password changes must use the transactional UpdateUserPassword operation.
-func (s *Store) DeleteSessionsForUser(ctx context.Context, userID int64) error {
-	if _, err := s.database.ExecContext(ctx,
-		"DELETE FROM sessions WHERE user_id = ?", userID); err != nil {
-		return fmt.Errorf("delete sessions for user: %w", err)
-	}
-	return nil
-}
-
 func (s *Store) DeleteExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
 	result, err := s.database.ExecContext(ctx,
 		"DELETE FROM sessions WHERE expires_at <= ?", now.Unix())

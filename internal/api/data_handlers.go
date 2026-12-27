@@ -2,11 +2,15 @@ package api
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"endlessh-dashboard/internal/ipidentity"
+	"endlessh-dashboard/internal/metricvalue"
 	"endlessh-dashboard/internal/store"
 )
 
@@ -16,20 +20,58 @@ const (
 )
 
 type overviewResponse struct {
-	Activity               activityMetadata        `json:"activity"`
-	From                   time.Time               `json:"from"`
-	To                     time.Time               `json:"to"`
-	TimeWastedSeconds      float64                 `json:"time_wasted_seconds"`
-	TimeWastedDeltaSeconds float64                 `json:"time_wasted_delta_seconds"`
-	AttackersTrapped       int64                   `json:"attackers_trapped"`
-	AttackersTrappedDelta  int64                   `json:"attackers_trapped_delta"`
-	BytesSent              int64                   `json:"bytes_sent"`
-	BytesSentDelta         int64                   `json:"bytes_sent_delta"`
-	TrappedNow             int64                   `json:"trapped_now"`
-	MachineCount           int                     `json:"machine_count"`
-	UniqueAttackers        int64                   `json:"unique_attackers"`
-	Countries              int                     `json:"countries"`
-	LatestAttacker         *latestAttackerResponse `json:"latest_attacker"`
+	compactOverviewResponse
+	TimeWastedDeltaSeconds float64 `json:"time_wasted_delta_seconds"`
+	AttackersTrapped       int64   `json:"attackers_trapped"`
+	AttackersTrappedDelta  int64   `json:"attackers_trapped_delta"`
+	BytesSentDelta         int64   `json:"bytes_sent_delta"`
+}
+
+type compactOverviewResponse struct {
+	Activity          activityMetadata        `json:"activity"`
+	From              time.Time               `json:"from"`
+	To                time.Time               `json:"to"`
+	TimeWastedSeconds float64                 `json:"time_wasted_seconds"`
+	BytesSent         int64                   `json:"bytes_sent"`
+	TrappedNow        int64                   `json:"trapped_now"`
+	MachineCount      int                     `json:"machine_count"`
+	UniqueAttackers   int64                   `json:"unique_attackers"`
+	Countries         int                     `json:"countries"`
+	Geography         geoCoverageResponse     `json:"geography"`
+	LatestAttacker    *latestAttackerResponse `json:"latest_attacker"`
+	Headline          *headlineResponse       `json:"headline,omitempty"`
+}
+
+type headlineResponse struct {
+	MachineIDs     []int64 `json:"machine_ids"`
+	Opens          float64 `json:"opens"`
+	BytesSent      float64 `json:"bytes_sent"`
+	TrappedSeconds float64 `json:"trapped_seconds"`
+	Incomplete     bool    `json:"incomplete"`
+	Uncertain      bool    `json:"uncertain"`
+	Comparable     bool    `json:"comparable"`
+}
+
+// Match seriesTotals and coveredOpens in web/time-range.js. Accumulate
+// in chart order as browser numbers. Even a fully covered bucket cannot
+// support comparisons if its timing or its integer count is unreliable.
+func (h *headlineResponse) add(point store.SeriesPoint) {
+	h.Opens += float64(point.Opens)
+	h.BytesSent += float64(point.BytesSent)
+	h.TrappedSeconds += point.TrappedSeconds
+	h.Incomplete = h.Incomplete || point.Coverage != "complete"
+	h.Uncertain = h.Uncertain || point.UncertainFrom != nil || point.UncertainTo != nil
+	h.Comparable = h.Comparable && !h.Incomplete && !h.Uncertain &&
+		math.Abs(point.ObservedSeconds-point.To.Sub(point.At).Seconds()) <= 1e-6 &&
+		point.Opens >= 0 && h.Opens <= metricvalue.MaxExactInteger
+}
+
+type geoCoverageResponse struct {
+	Rows           int64 `json:"rows"`
+	CountryIPs     int64 `json:"country_ips"`
+	CountryRows    int64 `json:"country_rows"`
+	CoordinateIPs  int64 `json:"coordinate_ips"`
+	CoordinateRows int64 `json:"coordinate_rows"`
 }
 
 // latestAttackerResponse is the newest catch. It is a pointer on the overview so
@@ -38,6 +80,7 @@ type latestAttackerResponse struct {
 	IPAddress   string    `json:"ip"`
 	Country     string    `json:"country"`
 	CountryCode string    `json:"country_code"`
+	CountryKey  string    `json:"country_key"`
 	Location    string    `json:"location"`
 	At          time.Time `json:"at"`
 }
@@ -102,6 +145,7 @@ type attackerResponse struct {
 	MachineName            string     `json:"machine_name"`
 	Country                string     `json:"country"`
 	CountryCode            string     `json:"country_code"`
+	CountryKey             string     `json:"country_key"`
 	Geohash                string     `json:"geohash"`
 	Location               string     `json:"location"`
 	ISP                    string     `json:"isp"`
@@ -117,14 +161,18 @@ type attackerResponse struct {
 }
 
 type attackerPageResponse struct {
-	DistinctIPs int                `json:"distinct_ips"`
-	Activity    activityMetadata   `json:"activity"`
-	From        time.Time          `json:"from"`
-	To          time.Time          `json:"to"`
-	Total       int                `json:"total"`
-	Page        int                `json:"page"`
-	PerPage     int                `json:"per_page"`
-	Rows        []attackerResponse `json:"rows"`
+	attackerRowsResponse
+	DistinctIPs int `json:"distinct_ips"`
+	Total       int `json:"total"`
+}
+
+type attackerRowsResponse struct {
+	Activity activityMetadata   `json:"activity"`
+	From     time.Time          `json:"from"`
+	To       time.Time          `json:"to"`
+	Page     int                `json:"page"`
+	PerPage  int                `json:"per_page"`
+	Rows     []attackerResponse `json:"rows"`
 }
 
 type countryCountResponse struct {
@@ -142,13 +190,18 @@ func (s *Server) handleOverview(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 
-	span, _, ok := readTimeRange(writer, request)
+	span, bucketSeconds, ok := readTimeRange(writer, request)
 	if !ok {
 		return
 	}
 	now := time.Now().UTC()
 	selected := machineIDs(machines)
-	overview, err := s.store.Overview(
+	compact := request.URL.Query().Get("compact") == "1"
+	read := s.store.Overview
+	if compact {
+		read = s.store.CompactOverview
+	}
+	overview, err := read(
 		request.Context(), selected,
 		span.From, now.Add(-s.config.StaleClientThreshold()), span.To,
 	)
@@ -167,28 +220,46 @@ func (s *Server) handleOverview(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 
-	payload := overviewResponse{Activity: s.activityMetadata(machines, now), From: span.From, To: span.To,
-		TimeWastedSeconds:      overview.TimeWastedSeconds,
-		TimeWastedDeltaSeconds: overview.TimeWastedDeltaSeconds,
-		AttackersTrapped:       overview.AttackersTrapped,
-		AttackersTrappedDelta:  overview.AttackersTrappedDelta,
-		BytesSent:              overview.BytesSent,
-		BytesSentDelta:         overview.BytesSentDelta,
-		TrappedNow:             overview.TrappedNow,
-		MachineCount:           overview.MachineCount,
-		UniqueAttackers:        overview.UniqueAttackers,
-		Countries:              overview.Countries,
+	payload := compactOverviewResponse{Activity: s.activityMetadata(machines, now), From: span.From, To: span.To,
+		TimeWastedSeconds: overview.TimeWastedSeconds,
+		BytesSent:         overview.BytesSent,
+		TrappedNow:        overview.TrappedNow,
+		MachineCount:      overview.MachineCount,
+		UniqueAttackers:   overview.UniqueAttackers,
+		Countries:         overview.Countries,
+		Geography:         geoCoverageResponse(overview.Geography),
 	}
 	if found && latest.LastMeasuredActivityAt != nil {
 		payload.LatestAttacker = &latestAttackerResponse{
 			IPAddress:   latest.IPAddress,
 			Country:     latest.Country,
 			CountryCode: latest.CountryCode,
+			CountryKey:  latest.CountryKey,
 			Location:    latest.Location,
 			At:          *latest.LastMeasuredActivityAt,
 		}
 	}
-	writeJSON(writer, http.StatusOK, payload)
+	if compact {
+		if request.URL.Query().Get("headline") == "1" {
+			empty := len(selected) == 0 || span.From.Equal(span.To)
+			headline := &headlineResponse{MachineIDs: selected, Incomplete: empty, Comparable: !empty}
+			if err := s.store.VisitTimeSeries(request.Context(), machines, span, bucketSeconds, headline.add); err != nil {
+				s.logger.Error("overview headline", "error", err)
+				writeError(writer, http.StatusInternalServerError, "could not load the summary")
+				return
+			}
+			payload.Headline = headline
+		}
+		writeJSON(writer, http.StatusOK, payload)
+		return
+	}
+	writeJSON(writer, http.StatusOK, overviewResponse{
+		compactOverviewResponse: payload,
+		TimeWastedDeltaSeconds:  overview.TimeWastedDeltaSeconds,
+		AttackersTrapped:        overview.AttackersTrapped,
+		AttackersTrappedDelta:   overview.AttackersTrappedDelta,
+		BytesSentDelta:          overview.BytesSentDelta,
+	})
 }
 
 func (s *Server) handleTimeSeries(writer http.ResponseWriter, request *http.Request) {
@@ -207,48 +278,53 @@ func (s *Server) handleTimeSeries(writer http.ResponseWriter, request *http.Requ
 	if !ok {
 		return
 	}
-	from, to := span.From, span.To
-
-	var series []store.MachineSeries
-	if port != "" {
-		series, err = s.store.TimeSeriesForPort(request.Context(), machines, from, to, bucketSeconds, port)
-	} else {
-		series, err = s.store.TimeSeries(request.Context(), machines, from, to, bucketSeconds)
+	width := 0
+	if values, present := request.URL.Query()["chart_width"]; present {
+		width, err = strconv.Atoi(values[0])
+		if len(values) != 1 || err != nil || width < 1 || width > 8192 || strconv.Itoa(width) != values[0] {
+			writeFieldError(writer, http.StatusBadRequest, "chart_width", "chart_width must be a single integer from 1 to 8192")
+			return
+		}
 	}
+	if width == 0 && len(machines) > maxChartSeries {
+		writeError(writer, http.StatusUnprocessableEntity, "select at most 16 machines or supply chart_width for a combined chart")
+		return
+	}
+	chart, err := s.chart(request.Context(), machines, span, bucketSeconds, port, width)
 	if err != nil {
 		s.logger.Error("time series", "error", err)
 		writeError(writer, http.StatusInternalServerError, "could not load the chart data")
 		return
 	}
-
-	payload := timeSeriesResponse{
-		BucketSeconds: bucketSeconds,
-		From:          from,
-		To:            to,
-		Series:        make([]seriesResponse, 0, len(series)),
+	if width == 0 {
+		writeJSONLimit(writer, http.StatusOK, chart.timeSeriesResponse, maxChartBytes)
+		return
 	}
-	for _, machineSeries := range series {
-		points := make([]seriesPointResponse, 0, len(machineSeries.Points))
-		for _, point := range machineSeries.Points {
-			points = append(points, seriesPointResponse{
-				PortScoped: port != "",
-				At:         point.At, To: point.To, Partial: point.Partial,
-				Coverage: point.Coverage, ObservedSeconds: point.ObservedSeconds, Attempts: point.Attempts, Successes: point.Successes, UncertainFrom: point.UncertainFrom, UncertainTo: point.UncertainTo,
-				TrappedSeconds: point.TrappedSeconds,
-				Opens:          point.Opens,
-				BytesSent:      point.BytesSent,
-			})
-		}
-		payload.Series = append(payload.Series, seriesResponse{
-			MachineID:   machineSeries.MachineID,
-			MachineName: machineSeries.MachineName,
-			Points:      points,
-		})
-	}
-	writeJSON(writer, http.StatusOK, payload)
+	writeJSONLimit(writer, http.StatusOK, chart, maxChartBytes)
 }
 
 func (s *Server) handleAttackers(writer http.ResponseWriter, request *http.Request) {
+	// URL.Query silently drops malformed parameters. An invalid exact-IP
+	// link must never open an unfiltered list.
+	query, err := url.ParseQuery(request.URL.RawQuery)
+	if err != nil {
+		writeError(writer, http.StatusBadRequest, "invalid attacker query")
+		return
+	}
+	search := strings.TrimSpace(query.Get("q"))
+	var exactIP string
+	if query.Has("ip") {
+		if len(query["ip"]) != 1 || search != "" {
+			writeError(writer, http.StatusBadRequest, "use a single ip or a q prefix")
+			return
+		}
+		exactIP, err = ipidentity.Canonical(query.Get("ip"))
+		if err != nil {
+			writeError(writer, http.StatusBadRequest, "ip must be an IPv4 or IPv6 address without a zone")
+			return
+		}
+	}
+
 	machines, err := s.resolveMachines(request)
 	if err != nil {
 		s.logger.Error("resolve machines", "error", err)
@@ -256,7 +332,6 @@ func (s *Server) handleAttackers(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 
-	query := request.URL.Query()
 	span, _, ok := readTimeRange(writer, request)
 	if !ok {
 		return
@@ -272,11 +347,13 @@ func (s *Server) handleAttackers(writer http.ResponseWriter, request *http.Reque
 		Country:         strings.TrimSpace(query.Get("country")),
 		CountryKey:      query.Get("country_key"),
 		Status:          strings.TrimSpace(query.Get("status")),
-		Search:          strings.TrimSpace(query.Get("q")),
+		Search:          search,
+		ExactIP:         exactIP,
 		SortColumn:      sortColumn,
 		SortDescending:  descending,
 		Page:            page,
 		PerPage:         perPage,
+		SkipCounts:      query.Get("counts") == "0",
 		ActiveSince:     now.Add(-s.config.StaleClientThreshold()),
 		ObservationOnly: query.Get("basis") == "observed",
 	}
@@ -288,8 +365,7 @@ func (s *Server) handleAttackers(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 
-	payload := attackerPageResponse{DistinctIPs: result.DistinctIPs, Activity: s.activityMetadata(machines, now), From: span.From, To: span.To,
-		Total:   result.Total,
+	payload := attackerRowsResponse{Activity: s.activityMetadata(machines, now), From: span.From, To: span.To,
 		Page:    page,
 		PerPage: perPage,
 		Rows:    make([]attackerResponse, 0, len(result.Rows)),
@@ -301,6 +377,7 @@ func (s *Server) handleAttackers(writer http.ResponseWriter, request *http.Reque
 			MachineName:    row.MachineName,
 			Country:        row.Country,
 			CountryCode:    row.CountryCode,
+			CountryKey:     row.CountryKey,
 			Geohash:        row.Geohash,
 			Location:       row.Location,
 			ISP:            row.ISP,
@@ -312,7 +389,15 @@ func (s *Server) handleAttackers(writer http.ResponseWriter, request *http.Reque
 			LastObservedAt: row.LastObservedAt, LastMeasuredActivityAt: row.LastMeasuredActivityAt, HasUndatedHistory: row.HasUndatedHistory, FirstObservationKnown: row.FirstObservationKnown,
 		})
 	}
-	writeJSON(writer, http.StatusOK, payload)
+	if filter.SkipCounts {
+		writeJSON(writer, http.StatusOK, payload)
+		return
+	}
+	writeJSON(writer, http.StatusOK, attackerPageResponse{
+		attackerRowsResponse: payload,
+		DistinctIPs:          result.DistinctIPs,
+		Total:                result.Total,
+	})
 }
 
 func (s *Server) handleAttackerCountries(writer http.ResponseWriter, request *http.Request) {
@@ -331,15 +416,15 @@ func (s *Server) handleAttackerCountries(writer http.ResponseWriter, request *ht
 	if !ok {
 		return
 	}
-	totals, err := s.store.CountryTotalsInRange(request.Context(), machineIDs(machines), span, request.URL.Query().Get("basis") == "observed")
+	data, err := s.readGeography(writer, request, machines, span, countryRead, request.URL.Query().Get("basis") == "observed")
 	if err != nil {
 		s.logger.Error("country counts", "error", err)
 		writeError(writer, http.StatusInternalServerError, "could not load the country summary")
 		return
 	}
 
-	payload := make([]countryCountResponse, 0, len(totals))
-	for _, total := range totals {
+	payload := make([]countryCountResponse, 0, len(data.countries))
+	for _, total := range data.countries {
 		payload = append(payload, countryCountResponse{Country: total.Country, CountryKey: total.CountryKey, CountryCode: total.CountryCode, Count: total.Attackers})
 	}
 	writeJSON(writer, http.StatusOK, payload)

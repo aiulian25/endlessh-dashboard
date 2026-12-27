@@ -118,7 +118,19 @@ func (p *Poller) pollOne(ctx context.Context, machine store.Machine) {
 	p.mutex.Unlock()
 	if scheduled {
 		current, err := p.store.GetMachine(ctx, machine.ID)
-		if err != nil || !current.Enabled || current.TargetGeneration != machine.TargetGeneration {
+		if errors.Is(err, store.ErrMachineNotFound) {
+			return
+		}
+		if err != nil {
+			// Not obsolete work: the database could not answer. Back off like
+			// any other failure instead of asking again at full cadence.
+			if ctx.Err() == nil {
+				p.logger.Error("read machine before scrape", "machine", machine.Name, "error", err)
+				p.backOff(machine, time.Now().UTC(), err)
+			}
+			return
+		}
+		if !current.Enabled || current.TargetGeneration != machine.TargetGeneration {
 			return
 		}
 	}
@@ -144,16 +156,7 @@ func (p *Poller) pollOne(ctx context.Context, machine store.Machine) {
 		p.recordFailure(ctx, machine, scrapedAt, err)
 		return
 	}
-
-	if ctx.Err() != nil {
-		return
-	}
-	if err := p.store.RecordScrapeSuccess(ctx, machine.ID, scrapedAt, machine.TargetGeneration); err != nil {
-		if !errors.Is(err, store.ErrObsoleteScrape) {
-			p.logger.Error("record scrape success", "error", err)
-		}
-		return
-	}
+	// applySnapshot committed the health status with the history.
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
 	if !p.acceptGeneration(machine.ID, machine.TargetGeneration) {
@@ -190,12 +193,20 @@ func (p *Poller) recordFailure(ctx context.Context, machine store.Machine, at ti
 	if errors.Is(cause, store.ErrObsoleteScrape) {
 		return
 	}
-	if err := p.store.RecordScrapeFailure(ctx, machine.ID, at, cause.Error(), machine.TargetGeneration); err != nil {
-		if !errors.Is(err, store.ErrObsoleteScrape) {
-			p.logger.Error("record scrape failure", "error", err)
-		}
+	err := p.store.RecordScrapeFailure(ctx, machine.ID, at, cause.Error(), machine.TargetGeneration)
+	if errors.Is(err, store.ErrObsoleteScrape) {
 		return
 	}
+	if err != nil {
+		// The status could not be stored, which is no reason to retry sooner.
+		p.logger.Error("record scrape failure", "error", err)
+	}
+	p.backOff(machine, at, cause)
+}
+
+// backOff delays the next attempt, doubling per consecutive failure. It is
+// in-memory and fenced by generation, so it holds when the database does not.
+func (p *Poller) backOff(machine store.Machine, at time.Time, cause error) {
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
 	if !p.acceptGeneration(machine.ID, machine.TargetGeneration) {
@@ -374,17 +385,23 @@ func (p *Poller) applySnapshot(ctx context.Context, machine store.Machine, at ti
 		}
 	}
 	current := make(map[string]float64, len(snapshot.Totals)+2*len(snapshot.Clients))
-	delta := store.ScrapeDelta{MachineID: machine.ID, At: at, TargetGeneration: machine.TargetGeneration, Revision: &state.Revision}
+	delta := store.ScrapeDelta{MachineID: machine.ID, At: at, TargetGeneration: machine.TargetGeneration, Revision: &state.Revision, Successful: true}
 
-	ports := map[string]*store.PortDelta{}
+	ports := map[string]*portSample{}
 	for key, value := range snapshot.Totals {
 		current[key] = value
 		change := counterDelta(previous, key, value)
 		port := portOfTotal(key)
-		if ports[port] == nil {
-			ports[port] = &store.PortDelta{Port: port}
-		}
 		pd := ports[port]
+		if pd == nil {
+			pd = &portSample{
+				PortDelta: store.PortDelta{Port: port},
+				totals:    map[string]float64{},
+				times:     map[string]time.Time{},
+			}
+			ports[port] = pd
+		}
+		pd.totals[key] = value
 		switch {
 		case isTotalSeries(key, MetricOpenCountTotal):
 			pd.Opens = int64(change)
@@ -413,11 +430,7 @@ func (p *Poller) applySnapshot(ctx context.Context, machine store.Machine, at ti
 		}
 	}
 
-	delta.Ports = make([]store.PortDelta, 0, len(ports))
-	for port, pd := range ports {
-		pd.Coverage = portObservationCoverage(state, machine, at, snapshot, port, 2*p.interval)
-		delta.Ports = append(delta.Ports, *pd)
-	}
+	delta.Ports = portDeltas(ports, state, machine, at, 2*p.interval)
 
 	policy := state.Policy
 	if policy != "import_lifetime" && policy != "baseline_only" {

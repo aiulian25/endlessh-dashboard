@@ -48,6 +48,11 @@ func TestCountryIdentityAPI(t *testing.T) {
 		if page.Total != c.Count {
 			t.Fatal("summary does not select its rows", c, page)
 		}
+		for _, row := range page.Rows {
+			if row.CountryKey != c.CountryKey {
+				t.Fatalf("attacker country link %q should match summary %q", row.CountryKey, c.CountryKey)
+			}
+		}
 		if c.CountryKey == "code:DE" && (page.Total != 2 || page.Rows[0].Country == page.Rows[1].Country) {
 			t.Fatal("aliases/source labels lost", page)
 		}

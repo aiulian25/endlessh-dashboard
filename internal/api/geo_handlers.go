@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 )
 
 type geoPointResponse struct {
@@ -35,16 +36,15 @@ func (s *Server) handleGeoPoints(writer http.ResponseWriter, request *http.Reque
 	if !ok {
 		return
 	}
-	points, err := s.store.GeoPoints(
-		request.Context(), machineIDs(machines), span.From, span.To)
+	data, err := s.readGeography(writer, request, machines, span, pointRead, false)
 	if err != nil {
 		s.logger.Error("geo points", "error", err)
 		writeError(writer, http.StatusInternalServerError, "could not load the map data")
 		return
 	}
 
-	payload := make([]geoPointResponse, 0, len(points))
-	for _, point := range points {
+	payload := make([]geoPointResponse, 0, len(data.points))
+	for _, point := range data.points {
 		payload = append(payload, geoPointResponse{
 			Latitude:       point.Latitude,
 			Longitude:      point.Longitude,
@@ -56,6 +56,7 @@ func (s *Server) handleGeoPoints(writer http.ResponseWriter, request *http.Reque
 			TrappedSeconds: point.TrappedSeconds,
 		})
 	}
+	writer.Header().Set("X-Geo-Places-Truncated", strconv.FormatBool(data.truncated))
 	writeJSON(writer, http.StatusOK, payload)
 }
 
@@ -71,16 +72,15 @@ func (s *Server) handleGeoCountries(writer http.ResponseWriter, request *http.Re
 	if !ok {
 		return
 	}
-	totals, err := s.store.CountryTotalsInRange(
-		request.Context(), machineIDs(machines), span, false)
+	data, err := s.readGeography(writer, request, machines, span, countryRead, false)
 	if err != nil {
 		s.logger.Error("country totals", "error", err)
 		writeError(writer, http.StatusInternalServerError, "could not load the country breakdown")
 		return
 	}
 
-	payload := make([]geoCountryResponse, 0, len(totals))
-	for _, total := range totals {
+	payload := make([]geoCountryResponse, 0, len(data.countries))
+	for _, total := range data.countries {
 		payload = append(payload, geoCountryResponse{
 			Country:     total.Country,
 			CountryKey:  total.CountryKey,

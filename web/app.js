@@ -1,5 +1,7 @@
-import { updateWithFocus, focusHeading } from './focus.js';
-import { attackerState, attackerHash } from './navigation.js';
+import { updateWithFocus, focusHeading, orderChildren } from './focus.js';
+import { attackerState, attackerHash, scopedHash } from './navigation.js';
+import { createScope } from './scope.js';
+import { timeScope, setTimeScope, toggleFreeze, WINDOWS } from './time-range.js';
 import { panelState } from './panel-state.js';
 import { latestRequests, isAbortError, serializedRefresh } from './requests.js';
 /* Endlessh Dashboard — shell, router, session, shared helpers. */
@@ -9,8 +11,6 @@ const THEME_KEY = 'endlessh-theme';
 const MACHINES_KEY = 'endlessh-machines';
 const CSRF_HEADER = 'X-CSRF-Token';
 
-export const WINDOWS = ['24h', '7d', '30d', '90d'];
-const DEFAULT_WINDOW = '24h';
 export const THEME_DARK = 'dark';
 export const THEME_LIGHT = 'light';
 export const THEME_SYSTEM = 'system';
@@ -20,7 +20,7 @@ const STATUS_DEGRADED = 'degraded';
 const STATUS_STALE = 'stale';
 const STATUS_NEVER = 'never_scraped';
 export const STATUS_DOWN = 'down';
-export const STATUS_DISABLED = 'disabled';
+const STATUS_DISABLED = 'disabled';
 
 export const ATTACKER_TRAPPED = 'trapped';
 
@@ -35,6 +35,7 @@ const PAGES = {
   overview: () => import('./overview.js'),
   machines: () => import('./machines.js'),
   attackers: () => import('./attackers.js'),
+  review: () => import('./review.js'),
   settings: () => import('./settings.js'),
 };
 
@@ -64,6 +65,7 @@ export function qs(params) {
 }
 
 const ICONS = {
+  copy: { vb: 24, body: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/>' },
   chevronDown: { vb: 16, body: '<path d="M4 6l4 4 4-4"/>' },
   chevronLeft: { vb: 16, body: '<path d="M10 12L6 8l4-4"/>' },
   arrowUp: { vb: 24, body: '<path d="M12 19V5M5 12l7-7 7 7"/>' },
@@ -173,6 +175,7 @@ class ApiError extends Error {
 
 let session = null;
 let loggingOut = false;
+let logoutAttempt = null;
 
 export function getSession() {
   return session;
@@ -207,7 +210,7 @@ export async function api(path, options = {}) {
 
   signal?.throwIfAborted();
   if (response.status === 401) {
-    if (allowAuthRedirect && requestSession === session) showLogin();
+    if (allowAuthRedirect && !loggingOut && requestSession === session) showLogin();
     throw new ApiError('Your session has expired. Please sign in again.', 401);
   }
   if (response.status === 204) return null;
@@ -220,7 +223,7 @@ export async function api(path, options = {}) {
     const message = (payload && payload.error) || `Request failed (${response.status})`;
     throw new ApiError(message, response.status);
   }
-  return payload;
+  return options.includeHeaders ? { data: payload, headers: response.headers } : payload;
 }
 
 /* ---------------- toasts ---------------- */
@@ -237,7 +240,30 @@ export function toast(message, kind = 'info') {
   setTimeout(() => node.remove(), TOAST_MS);
 }
 
+async function copyInvestigation(event) {
+  const button = event.target.closest('button[data-copy-ip], button[data-copy-link]');
+  if (!button) return;
+  const ip = button.dataset.copyIp;
+  const label = ip ? 'IP' : 'Investigation link';
+  // Keep the dashboard's install path. The hash holds the whole investigation.
+  const value = ip || location.origin + location.pathname + location.hash;
+  try {
+    await navigator.clipboard.writeText(value);
+    toast(label + ' copied.', 'success');
+  } catch {
+    // Clipboard access may be unavailable on a plain HTTP LAN installation.
+    if (button.isConnected) window.prompt('Automatic copy unavailable. Copy the ' + label + ' below.', value);
+  }
+}
+
 /* ---------------- modal ---------------- */
+
+// The dialog sits outside the app shell, so hiding the shell does not hide it.
+function discardModal() {
+  const dialog = document.getElementById('modal');
+  if (dialog.open) dialog.close();
+  dialog.innerHTML = '';
+}
 
 export function openModal({ title, content, submitLabel = 'Save', cancelLabel = 'Cancel', danger = false, secondary = null, onSubmit }) {
   const dialog = document.getElementById('modal');
@@ -279,7 +305,8 @@ export function openModal({ title, content, submitLabel = 'Save', cancelLabel = 
     submitButton.disabled = true;
     try {
       const done = await onSubmit(form);
-      if (done !== false) dialog.close();
+      // A save can finish after this form was cancelled and another opened.
+      if (done !== false && form.isConnected) dialog.close();
     } finally {
       submitButton.disabled = false;
     }
@@ -430,16 +457,43 @@ function writeSelected() {
 // instantly rather than waiting on a round trip; if the save fails the list is
 // reloaded from the server, which is the only thing that can say what the order
 // really is.
+//
+// Each save replaces the whole order, so two in flight could land in either
+// sequence and leave the older arrangement stored. One save runs at a time and
+// a move made meanwhile only updates what the next save will send.
+let wantedOrder = null;
+let orderSaveRunning = false;
+
 async function persistMachineOrder() {
-  const ids = machines.map((machine) => machine.id);
+  wantedOrder = machines.map((machine) => machine.id);
+  if (orderSaveRunning) return;
+  orderSaveRunning = true;
+  let failure = null;
   try {
-    await api('/machines/order', { method: 'PUT', body: { machine_ids: ids } });
+    while (wantedOrder) {
+      const ids = wantedOrder;
+      await api('/machines/order', { method: 'PUT', body: { machine_ids: ids } });
+      if (wantedOrder === ids) wantedOrder = null;
+    }
   } catch (error) {
-    if (error.status === 401) return;
-    toast('Could not save the new order.', 'error');
-    await loadMachines();
-    renderSidebar();
+    failure = error;
   }
+  orderSaveRunning = false;
+  if (!failure) return;
+  wantedOrder = null;
+  if (failure.status === 401) return;
+  toast('Could not save the new order.', 'error');
+  await loadMachines();
+  renderSidebar();
+}
+
+// Until a move is saved the server still answers with the previous order, so a
+// refresh in that gap is drawn in the order the operator asked for.
+function inWantedOrder(list) {
+  if (!wantedOrder) return list;
+  const rank = new Map(wantedOrder.map((id, index) => [id, index]));
+  const position = (machine) => rank.get(machine.id) ?? wantedOrder.length;
+  return [...list].sort((a, b) => position(a) - position(b));
 }
 
 // moveMachine shifts one machine by delta places. Returns where it landed, so
@@ -480,62 +534,133 @@ function effectiveSelection() {
 // stands on the same fact from the other side; neither comment survives alone.
 const NO_MACHINES = '0';
 
-export function machinesParam() {
+export function machinesParam(forLink = false) {
+  if (forLink && selected === null && !machines.length) return null;
   const ids = effectiveSelection();
   return ids.length ? ids.join(',') : NO_MACHINES;
 }
 
-// machineColour is the palette class a machine is drawn in, everywhere: the chart only
-// carries the machines the dashboard currently reports on, so its own ordering
-// would repaint a machine as soon as the selection changed.
-export function machineColour(machineId, fallbackIndex = 0) {
-  const machine = machines.find((candidate) => candidate.id === machineId);
-  if (machine && machine.colour) return machine.colour;
-  // Only for a machine registered before colours were stored, or one the list
-  // has not caught up with. Ranked by id rather than by position, so even the
-  // fallback cannot move when the sidebar is dragged.
-  const ranked = machines.map((candidate) => candidate.id).sort((left, right) => left - right);
-  const index = ranked.indexOf(machineId);
-  return paletteClass((index < 0 ? fallbackIndex : index) % PALETTE_SIZE);
+// Rebuild only when registry identities arrive. Legacy machines keep their
+// rank by ID across selection changes and manual sidebar reordering.
+const machineColours = new Map();
+function indexMachineColours() {
+  machineColours.clear();
+  const ranked = machines.some(machine => !machine.colour)
+    ? [...machines].sort((left, right) => left.id - right.id) : machines;
+  ranked.forEach((machine, i) => {
+    machineColours.set(machine.id, machine.colour || paletteClass(i % PALETTE_SIZE));
+  });
 }
 
-// applySelection records the new selection without redrawing the cards, so the
-// checkbox the person just operated keeps the focus.
+export function machineColour(machineId, fallbackIndex = 0) {
+  return machineColours.get(machineId) ?? paletteClass(fallbackIndex % PALETTE_SIZE);
+}
+
+function syncSelection() {
+  const checked = new Set(effectiveSelection());
+  document.querySelectorAll('.mcard-check').forEach(box => {
+    box.checked = checked.has(Number(box.value));
+  });
+  paintSelectionSummary();
+}
+
 function applySelection(ids) {
+  const previous = new Set(effectiveSelection());
   selected = ids.slice();
   writeSelected();
-  paintSelectionSummary();
-  document.dispatchEvent(new CustomEvent('machines-changed'));
+  syncSelection();
+  // The review reads the selection but carries no scope bar of its own.
+  if (currentRoute === 'review') { renderRoute({ focus: false }); return; }
+  if (!fleetView()) return;
+  if (ids.length === previous.size && ids.every(id => previous.has(id)) && mountedFleet?.mode === fleetState()) {
+    paintScope();
+    return;
+  }
+  const focus = Boolean(document.getElementById('scope-empty')?.contains(document.activeElement));
+  history.pushState(null, '', scopeHash(true));
+  renderRoute({ focus });
 }
 
-// currentMachines is the list as it was last loaded. Views read this instead of
-// fetching a copy each: the refresh tick loads it once for all of them before
-// calling any, and the first mount happens after startApp has loaded it, so a
-// view asking again would only repeat a request that has just been answered.
-//
-// Anything that has just changed the list itself must not wait for the next
-// tick — those paths call loadMachines directly.
+// Only the shared registry determines selection. Sidebar activity can arrive
+// later, including after a route change, without starting another page load.
 export function currentMachines() {
   return machines;
 }
 
 const machineRequests = latestRequests();
+const activityRequests = latestRequests();
 let machineState = null;
+let activityState = null;
 export function machineListKnown() { return Boolean(machineState?.hasValue && !machineState.failed); }
+
+function sidebarState(id, label, retry) {
+  const host = document.createElement('div');
+  host.id = id; host.className = 'side-refresh-state';
+  document.getElementById('side-list').before(host);
+  return panelState(host, label, retry);
+}
+
+function sameTarget(machine, row) {
+  return row && machine.host === row.host && machine.port === row.port &&
+    machine.metrics_path === row.metrics_path && machine.target_changed_at === row.target_changed_at;
+}
+
+function withActivity(machine, row) {
+  if (!sameTarget(machine, row)) return machine;
+  const { trapped_now, activity, activity_coverage, collection } = row;
+  return { ...machine, trapped_now, activity, activity_coverage,
+    collection: machine.last_ok_at === row.last_ok_at ? collection : undefined };
+}
+
+async function loadActivity() {
+  if (!session || loggingOut || !machines.length || activityState?.pending) return;
+  activityState ??= sidebarState('side-activity-state', 'machine activity', loadActivity);
+  const request = activityRequests.begin();
+  activityState.start();
+  try {
+    const rows = await api('/machines', { signal: request.signal });
+    if (!request.isCurrent()) return;
+    const byID = new Map(rows.map(row => [row.id, row]));
+    // Never replace identity, order or selection with a slower response.
+    // A changed endpoint needs its own observations, even under the same ID.
+    if (machines.some(machine => !sameTarget(machine, byID.get(machine.id)) ||
+        !Number.isFinite(byID.get(machine.id).trapped_now))) {
+      throw new Error('Machine list changed. Refresh to update activity.');
+    }
+    machines = machines.map(machine => withActivity(machine, byID.get(machine.id)));
+    activityState.success(rows);
+    paintActivity();
+    document.dispatchEvent(new Event('machine-activity'));
+  } catch (error) {
+    if (request.isCurrent() && !isAbortError(error) && error.status !== 401) activityState.failure(error);
+  }
+}
+
+function clearActivity() {
+  activityRequests.cancel();
+  activityState = null;
+  document.getElementById('side-activity-state')?.remove();
+}
+
 export async function loadMachines() {
   if (!session || loggingOut) return machines;
-  if (!machineState) {
-    const host = document.createElement('div');
-    host.id = 'side-refresh-state'; host.className = 'side-refresh-state';
-    document.getElementById('side-list').before(host);
-    machineState = panelState(host, 'machines', () => runRefresh());
-  }
+  machineState ??= sidebarState('side-refresh-state', 'machines', retryMachines);
   const request = machineRequests.begin();
   machineState.start('registered machines');
+  // A first registration can already be saved while its list refresh is
+  // pending or fails. Only an accepted empty list can confirm no machines.
+  if (!machines.length) document.querySelector('#side-list .side-empty')?.remove();
   try {
-    const loaded = await api('/machines', { signal: request.signal });
+    const loaded = await api('/machines?view=identity', { signal: request.signal });
     if (!request.isCurrent() || !session) return machines;
-    machines = loaded;
+    // Older servers ignore view and have already sent the full list.
+    const enrich = loaded.some(machine => machine.trapped_now == null);
+    const previous = new Map(machines.map(machine => [machine.id, machine]));
+    if (!enrich || loaded.length !== machines.length || loaded.some(machine => !sameTarget(machine, previous.get(machine.id)))) {
+      clearActivity();
+    }
+    machines = inWantedOrder(enrich ? loaded.map(machine => withActivity(machine, previous.get(machine.id))) : loaded);
+    indexMachineColours();
     machineState.success(loaded, 'registered machines');
     if (selected !== null) {
       const known = new Set(machines.map((machine) => machine.id));
@@ -543,6 +668,7 @@ export async function loadMachines() {
       if (pruned.length !== selected.length) { selected = pruned; writeSelected(); }
     }
     renderSidebar();
+    if (enrich) loadActivity();
     return machines;
   } catch (error) {
     if (request.isCurrent() && !isAbortError(error) && error.status !== 401) machineState.failure(error, 'registered machines');
@@ -572,7 +698,7 @@ function activityValues(machine) {
 
 // sparkline scales each machine against its own peak so a quiet machine still
 // shows its shape; unknown or incomplete observations are shaded.
-function sparkline(machine, index) {
+function sparkline(machine, colour) {
   const values = activityValues(machine);
   const peak = Math.max(...values);
   const barWidth = (SPARK_WIDTH - SPARK_GAP * (SPARK_BUCKETS - 1)) / SPARK_BUCKETS;
@@ -587,11 +713,6 @@ function sparkline(machine, index) {
     return gap + `<rect x="${(bucket * (barWidth + SPARK_GAP)).toFixed(2)}" y="${(SPARK_HEIGHT - height).toFixed(2)}" width="${barWidth.toFixed(2)}" height="${height.toFixed(2)}" rx="1" fill="currentColor" fill-opacity="${opacity.toFixed(2)}"></rect>`;
   }).join('');
 
-  // The same palette class the chart and the map use, keyed to the machine
-  // rather than to where it currently sits: dragging a card must move it, not
-  // repaint it. It carried its own three-colour cycle over the display index
-  // before, so the first and fourth cards in the sidebar were the same blue.
-  const colour = machineColour(machine.id, index);
   return `<svg class="spark ${esc(colour)}" viewBox="0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}" preserveAspectRatio="none" aria-hidden="true" focusable="false">${bars}</svg>`;
 }
 
@@ -601,7 +722,7 @@ function unreachableFor(machine) {
   return `unreachable for ${fmtShortDuration((Date.now() - since) / 1000)}`;
 }
 
-function machineCardBody(machine, index) {
+function activityMessage(machine) {
   if (machine.status === STATUS_STALE || machine.status === STATUS_NEVER) {
     return `<span class="mcard-note">${machine.status === STATUS_STALE ? 'stale · last success ' + esc(fmtRelative(machine.last_ok_at)) : 'no successful scrape yet'}</span><span class="mcard-note">${machine.last_scrape_at ? 'last attempt ' + esc(fmtRelative(machine.last_scrape_at)) : 'waiting for first attempt'} · retained data kept</span>`;
   }
@@ -613,32 +734,99 @@ function machineCardBody(machine, index) {
   if (machine.status === STATUS_DISABLED) {
     return '<span class="mcard-note">not scraped while disabled</span>';
   }
-  const trapped = Number(machine.trapped_now) || 0;
-  return `
-    <span class="mcard-count">
-      <span class="mcard-num${trapped > 0 ? ' amber' : ''}">${esc(fmtNumber(trapped))}</span>
-      <span title="Distinct IPs with recent sampled counter growth">recently active IPs</span>
-    </span>
-    ${sparkline(machine, index)}
-    <span class="mcard-note">success ${esc(fmtRelative(machine.last_ok_at))} · gaps shaded</span>`;
+  return '';
 }
 
-function machineCard(machine, index) {
-  return `
-    <div class="mcard${machine.status === STATUS_DOWN ? ' down' : ''}" data-machine="${machine.id}">
+function sameBuckets(a, b) {
+  return a === b || (Array.isArray(a) && a.length === b?.length && a.every((value, i) => value === b[i]));
+}
+
+// Only a status transition changes the shape of the activity panel. An
+// advancing clock should never reconstruct the sparkline or its adjacent link.
+function patchActivity(card, machine) {
+  const { body, previous } = card;
+  const message = activityMessage(machine);
+  if (message) {
+    if (message !== card.message) body.innerHTML = message;
+  } else {
+    const first = !previous || Boolean(card.message);
+    if (first) {
+      body.innerHTML = `
+        <a class="mcard-count" href="${esc(attackerHash({ status: ATTACKER_TRAPPED }, String(machine.id)))}">
+          <span class="mcard-num"></span>
+          <span title="Distinct IPs with recent sampled counter growth">recently active IPs</span>
+        </a>
+        <span class="spark" aria-hidden="true"></span>
+        <span class="mcard-note"></span>`;
+    }
+    const trapped = machine.trapped_now;
+    if (first || previous.trapped_now !== trapped || previous.name !== machine.name) {
+      const count = trapped == null ? '—' : fmtNumber(trapped);
+      const num = body.querySelector('.mcard-num');
+      num.textContent = count;
+      num.classList.toggle('amber', trapped > 0);
+      num.parentElement.setAttribute('aria-label',
+        `${machine.name} · ${trapped == null ? 'recently active IP count unavailable' : count + ' recently active IPs'}`);
+    }
+    const colour = machineColour(machine.id);
+    if (trapped == null) {
+      if (!first && previous.trapped_now != null) {
+        body.querySelector('.spark').outerHTML = '<span class="spark" aria-hidden="true"></span>';
+      }
+    } else if (first || previous.trapped_now == null || colour !== card.colour ||
+        !sameBuckets(machine.activity, previous.activity) || !sameBuckets(machine.activity_coverage, previous.activity_coverage)) {
+      body.querySelector('.spark').outerHTML = sparkline(machine, colour);
+    }
+    card.colour = colour;
+    const note = `success ${fmtRelative(machine.last_ok_at)}${trapped == null ? '' : ' · gaps shaded'}`;
+    if (first || note !== card.note) body.querySelector('.mcard-note').textContent = note;
+    card.note = note;
+  }
+  card.message = message;
+  card.previous = machine;
+}
+
+const sidebarCards = new Map();
+
+function paintActivity() {
+  for (const machine of machines) patchActivity(sidebarCards.get(machine.id), machine);
+}
+
+function machineCard(machine, checked) {
+  let card = sidebarCards.get(machine.id);
+  if (!card) {
+    const element = document.createElement('div');
+    element.className = 'mcard';
+    element.dataset.machine = machine.id;
+    element.innerHTML = `
       <div class="mcard-top">
         <button type="button" class="mcard-grip" draggable="true" data-grip="${machine.id}"
-          aria-label="Reorder ${esc(machine.name)}. Drag, or press the up and down arrow keys."
           title="Drag to reorder">${icon('grip', 14)}</button>
-        <input type="checkbox" class="mcard-check" value="${machine.id}"
-          aria-label="Include ${esc(machine.name)} in the dashboard${machine.enabled ? '' : ' (disabled history)'}"
-          ${effectiveSelection().includes(machine.id) ? 'checked' : ''}>
+        <input type="checkbox" class="mcard-check" value="${machine.id}">
         ${statusDot(machine.status)}
-        <a class="mcard-link" href="#/machines/${machine.id}">${esc(machine.name)}</a>
-        <span class="mcard-port mono">:${esc(machine.port)}</span>
+        <a class="mcard-link" href="${esc(scopedHash('machines/' + machine.id))}"></a>
+        <span class="mcard-port mono"></span>
       </div>
-      ${machineCardBody(machine, index)}
-    </div>`;
+      <div data-activity></div>`;
+    card = { element, body: element.lastElementChild, checkbox: element.querySelector('.mcard-check') };
+    sidebarCards.set(machine.id, card);
+  }
+  const { element, previous } = card;
+  if (!previous || previous.status !== machine.status) {
+    element.classList.toggle('down', machine.status === STATUS_DOWN);
+    if (previous) element.querySelector('.dot').outerHTML = statusDot(machine.status);
+  }
+  if (!previous || previous.name !== machine.name || previous.enabled !== machine.enabled) {
+    element.querySelector('.mcard-link').textContent = machine.name;
+    element.querySelector('.mcard-grip').setAttribute('aria-label',
+      `Reorder ${machine.name}. Drag, or press the up and down arrow keys.`);
+    card.checkbox.setAttribute('aria-label',
+      `Include ${machine.name} in the dashboard${machine.enabled ? '' : ' (disabled history)'}`);
+  }
+  if (!previous || previous.port !== machine.port) element.querySelector('.mcard-port').textContent = ':' + machine.port;
+  if (card.checkbox.checked !== checked) card.checkbox.checked = checked;
+  patchActivity(card, machine);
+  return element;
 }
 
 function paintSelectionSummary() {
@@ -646,49 +834,30 @@ function paintSelectionSummary() {
   if (!count) return;
   // The count states what the dashboard is actually reporting on, which is why
   // it reads from the effective selection rather than the stored one.
-  const active = effectiveSelection();
-  count.textContent = `${active.length} of ${machines.length}`;
-  const everySelected = machines.length > 0 && active.length === machines.length;
+  const active = selected?.length ?? machines.length;
+  const label = `${active} of ${machines.length}`;
+  if (count.textContent !== label) count.textContent = label;
+  const everySelected = machines.length > 0 && active === machines.length;
   document.getElementById('side-all').setAttribute('aria-pressed', String(everySelected));
-  document.getElementById('side-none').setAttribute('aria-pressed', String(active.length === 0));
+  document.getElementById('side-none').setAttribute('aria-pressed', String(active === 0));
 }
 
 function renderSidebar() {
   const list = document.getElementById('side-list');
   if (!list) return;
-
-  return updateWithFocus(list, () => {
-  paintSelectionSummary();
-
-  if (!machines.length) {
-    list.innerHTML = '<p class="side-empty">No machines registered yet.</p>';
-    return;
-  }
-
-  // A background refresh redraws the whole list, so the reading position of a
-  // long sidebar has to be put back by hand.
-  const scrollTop = list.scrollTop;
-  list.innerHTML = machines.map(machineCard).join('');
-  list.scrollTop = scrollTop;
-
-  list.querySelectorAll('.mcard-check').forEach((box) => {
-    box.addEventListener('change', () => {
-      const ids = Array.from(list.querySelectorAll('.mcard-check:checked')).map((input) => Number(input.value));
-      applySelection(ids);
-    });
+  updateWithFocus(list, () => {
+    paintSelectionSummary();
+    for (const id of sidebarCards.keys()) {
+      if (!machineColours.has(id)) sidebarCards.delete(id);
+    }
+    if (draggedId !== null && !sidebarCards.has(draggedId)) draggedId = null;
+    if (!machines.length) {
+      list.innerHTML = '<p class="side-empty">No machines registered yet.</p>';
+      return;
+    }
+    const checked = new Set(effectiveSelection());
+    orderChildren(list, machines.map(machine => machineCard(machine, checked.has(machine.id))));
   });
-
-  wireReordering(list);
-  });
-}
-
-// Redraw after a reorder and put the keyboard back where it was. Without this
-// the card moves out from under the focus and the next arrow press goes
-// nowhere, which makes keyboard reordering unusable after the first step.
-function renderSidebarKeepingGripFocus(machineId) {
-  renderSidebar();
-  const grip = document.querySelector(`.mcard-grip[data-grip="${machineId}"]`);
-  if (grip) grip.focus();
 }
 
 function announce(message) {
@@ -696,97 +865,156 @@ function announce(message) {
   if (live) live.textContent = message;
 }
 
-// draggedId is the machine being dragged, or null. It sits at module scope
-// because the refresh tick has to be able to see it: a redraw during a drag
-// replaces the very element under the pointer, and the browser cancels the drag.
+// Pause scheduled refreshes while the user drags. Delegate once so new
+// cards and reordered cards have exactly the same controls.
 let draggedId = null;
-
-// wireReordering gives the sidebar both ways to reorder: dragging for a pointer,
-// and the arrow keys for anyone who cannot drag — a mouse-only affordance would
-// put the feature out of reach of keyboard and screen-reader users entirely.
-function wireReordering(list) {
-  // Every render rewires from scratch, and a drag that was in flight died with
-  // the elements it began on. Clearing here is what stops a drag whose grip no
-  // longer exists from leaving the flag set and freezing refresh for good.
-  draggedId = null;
-
-  const clearDropStyling = () => {
-    list.querySelectorAll('.mcard').forEach((card) => card.classList.remove('drop-target', 'dragging'));
-  };
-
-  list.querySelectorAll('.mcard-grip').forEach((grip) => {
-    const machineId = Number(grip.dataset.grip);
-
-    grip.addEventListener('dragstart', (event) => {
-      draggedId = machineId;
-      // Some browsers refuse to start a drag with no payload set.
-      event.dataTransfer.setData('text/plain', String(machineId));
-      event.dataTransfer.effectAllowed = 'move';
-      grip.closest('.mcard').classList.add('dragging');
-    });
-
-    grip.addEventListener('dragend', () => {
-      draggedId = null;
-      clearDropStyling();
-    });
-
-    grip.addEventListener('keydown', (event) => {
-      const delta = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
-      if (!delta) return;
-      // The arrows would otherwise scroll the sidebar out from under the card.
-      event.preventDefault();
-      const moved = moveMachine(machineId, delta);
-      if (!moved) return;
-      const name = machines.find((machine) => machine.id === machineId);
-      announce(`${name ? name.name : 'Machine'} moved to position ${moved.position} of ${moved.total}.`);
-      renderSidebarKeepingGripFocus(machineId);
-    });
+function wireMachineCards(list) {
+  list.addEventListener('change', event => {
+    if (!event.target.matches('.mcard-check')) return;
+    const ids = Array.from(list.querySelectorAll('.mcard-check:checked'), box => Number(box.value));
+    applySelection(ids);
+  });
+  list.addEventListener('keydown', event => {
+    if (!event.target.matches('.mcard-grip')) return;
+    const delta = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+    if (!delta) return;
+    event.preventDefault();
+    const moved = moveMachine(Number(event.target.dataset.grip), delta);
+    if (!moved) return;
+    announce(`${machines[moved.position - 1].name} moved to position ${moved.position} of ${moved.total}.`);
+    renderSidebar();
   });
 
-  list.querySelectorAll('.mcard').forEach((card) => {
-    card.addEventListener('dragover', (event) => {
-      if (draggedId === null) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'move';
-      if (Number(card.dataset.machine) !== draggedId) card.classList.add('drop-target');
-    });
-
-    card.addEventListener('dragleave', () => card.classList.remove('drop-target'));
-
-    card.addEventListener('drop', (event) => {
-      event.preventDefault();
-      const targetId = Number(card.dataset.machine);
-      const moving = draggedId;
-      draggedId = null;
-      clearDropStyling();
-      if (moving !== null && dropMachineOn(moving, targetId)) renderSidebar();
-    });
+  const finishDrag = () => {
+    draggedId = null;
+    list.querySelectorAll('.drop-target,.dragging').forEach(card => card.classList.remove('drop-target', 'dragging'));
+  };
+  list.addEventListener('dragstart', event => {
+    const grip = event.target.closest('.mcard-grip');
+    if (!grip) return;
+    draggedId = Number(grip.dataset.grip);
+    event.dataTransfer.setData('text/plain', String(draggedId));
+    event.dataTransfer.effectAllowed = 'move';
+    grip.closest('.mcard').classList.add('dragging');
+  });
+  list.addEventListener('dragend', finishDrag);
+  list.addEventListener('dragover', event => {
+    const card = event.target.closest('.mcard');
+    if (!card || draggedId === null) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    if (Number(card.dataset.machine) !== draggedId) card.classList.add('drop-target');
+  });
+  list.addEventListener('dragleave', event => {
+    const card = event.target.closest('.mcard');
+    if (card && !card.contains(event.relatedTarget)) card.classList.remove('drop-target');
+  });
+  list.addEventListener('drop', event => {
+    const card = event.target.closest('.mcard');
+    if (!card || draggedId === null) return;
+    event.preventDefault();
+    const moving = draggedId;
+    finishDrag();
+    if (dropMachineOn(moving, Number(card.dataset.machine))) renderSidebar();
   });
 }
 
 function setEveryCheckbox(checked) {
-  document.querySelectorAll('.mcard-check').forEach((box) => {
-    box.checked = checked;
+  applySelection(checked ? machines.map(machine => machine.id) : []);
+}
+
+/* ---------------- shared data scope ---------------- */
+
+function fleetView() {
+  return currentRoute === 'overview' || currentRoute === 'attackers';
+}
+
+// No list yet is different from deliberately clearing every checkbox.
+function fleetState() {
+  if (machineListKnown() && !machines.length) return 'unregistered';
+  if (selected?.length === 0) return 'none';
+  return 'active';
+}
+
+function scopeHash(resetPage = false) {
+  const { query } = parseHash();
+  const ids = machinesParam(true);
+  if (currentRoute === 'attackers') {
+    const filters = attackerState(query);
+    if (resetPage) filters.page = 1;
+    return attackerHash(filters, ids);
+  }
+  if (currentRoute === 'overview') return scopedHash('overview', ids, timeScope(), '', query.get('sort'));
+  return scopedHash('machines/' + currentParam, null, timeScope(), query.get('port'), query.get('sort'));
+}
+
+function chooseMachines() {
+  if (drawerMedia.matches) setDrawer(true);
+  else (document.querySelector('.mcard-check') || document.getElementById('side-all')).focus();
+}
+
+const scopeBar = createScope({
+  choose: chooseMachines,
+  select: applySelection,
+  navigateMachine: id => {
+    const { query } = parseHash();
+    navigate(scopedHash('machines/' + id, null, timeScope(), query.get('port'), query.get('sort')));
+  },
+  changeRange: value => {
+    if (value === timeScope().window) return;
+    if (setTimeScope(value, timeScope().as_of)) changeTime(true);
+    else toast('This preset would start before 1970. Choose a shorter range.', 'error');
+  },
+  freeze: () => { toggleFreeze(); changeTime(false); },
+  refresh: () => runRefresh(true),
+});
+
+// Keep link targets usable when copied or opened in a different tab.
+function updateMachineLinks() {
+  for (const card of document.querySelectorAll('.mcard[data-machine]')) {
+    const id = card.dataset.machine;
+    card.querySelector('.mcard-link').href = scopedHash('machines/' + id);
+    const recent = card.querySelector('.mcard-count');
+    if (recent) recent.href = attackerHash({ status: ATTACKER_TRAPPED }, id);
+  }
+}
+
+function paintScope() {
+  scopeBar.update({
+    machines, ids: selected === null && !machines.length ? null : effectiveSelection(),
+    known: machineListKnown(), detailId: fleetView() ? null : Number(currentParam), range: timeScope(),
   });
-  applySelection(checked ? machines.map((machine) => machine.id) : []);
+  paintRefreshStatus();
 }
 
-/* ---------------- window selection ---------------- */
-
-let activeWindow = DEFAULT_WINDOW;
-
-export function getWindow() {
-  return activeWindow;
+function changeTime(resetPage) {
+  history.pushState(null, '', scopeHash(resetPage));
+  updateMachineLinks();
+  paintScope();
+  // Keep the controls and successful panels mounted while new reads settle.
+  refreshPanels([...refreshers], currentView, resetPage);
 }
 
-export function setWindow(value) {
-  if (!WINDOWS.includes(value)) return;
-  activeWindow = value;
-  document.dispatchEvent(new CustomEvent('window-changed'));
-}
-
-export function windowLabel(value = activeWindow) {
-  return `the last ${value}`;
+function paintEmptyScope(mount, mode) {
+  if (mode === 'unregistered') {
+    mount.innerHTML = `<div class="card">${emptyState({
+      title: 'No machines registered yet', text: 'Add the first endlessh-go machine you want to watch.', actionLabel: 'Add your first machine',
+    })}</div>`;
+    mount.querySelector('[data-empty-action]').addEventListener('click', () => navigate('#/machines'));
+    return;
+  }
+  mount.innerHTML = `
+    <div class="card empty" id="scope-empty">
+      ${icon('server', 28)}
+      <h1 class="page-title">No machines selected</h1>
+      <span class="empty-text">Choose machines to see their recorded activity.</span>
+      <div class="card-actions">
+        <button type="button" class="btn btn-primary" data-all>Select all</button>
+        <button type="button" class="btn" data-choose>Choose machines</button>
+      </div>
+    </div>`;
+  mount.querySelector('[data-all]').addEventListener('click', () => setEveryCheckbox(true));
+  mount.querySelector('[data-choose]').addEventListener('click', chooseMachines);
 }
 
 /* ---------------- auto refresh ---------------- */
@@ -804,25 +1032,46 @@ export function onRefresh(callback, signal = currentView?.signal) {
 }
 
 const refreshRound = serializedRefresh();
-function runRefresh() {
-  return refreshRound(async () => {
-    if (document.hidden) return;
+let lastRefresh;
+
+// A registry error can surface while healthy panels are still loading. An
+// explicit retry must survive the current round's overlap protection.
+async function retryMachines() {
+  const failed = machineState;
+  await lastRefresh;
+  if (failed === machineState && failed.failed && !failed.pending) return runRefresh(true);
+}
+
+function refreshPanels(callbacks, view, resetPage = false) {
+  return Promise.allSettled(callbacks.map(callback => Promise.resolve().then(() => {
+    if (refreshers.has(callback) && view === currentView && !view?.signal.aborted) return callback({resetPage});
+  })));
+}
+
+function runRefresh(manual = false) {
+  lastRefresh = refreshRound(async () => {
     // No session means the login screen is showing; refreshing would only bounce
     // an unauthenticated request and reset whatever the user is typing.
-    if (!session || loggingOut) return;
+    if (!session || loggingOut || !currentView) return;
     // Refresh redraws whole subtrees, which would drop focus and any half-typed
     // value, so a user who is actively using a control keeps what they have.
-    if (isUserBusy()) return;
-    // Awaited, so the views that follow read a list that is already current and
-    // ask for it none more times between them.
+    if (!manual && refreshPauseReason()) return;
+    // Reconcile the shared identity list first. Activity refreshes separately.
     const view = currentView;
     const callbacks = [...refreshers];
+    const startingSession = session;
     await loadMachines().catch(() => {});
-    if (!session || view !== currentView || view?.signal.aborted) return;
-    await Promise.allSettled(callbacks.map((callback) => Promise.resolve().then(() => {
-      if (refreshers.has(callback) && view === currentView && !view?.signal.aborted) return callback();
-    })));
+    if (!currentView || session !== startingSession || loggingOut) return;
+    // The shared registry can finish after the user changed selection. Compare
+    // the accepted list to the view on screen, never to the old tick's scope.
+    if (mountedFleet && (mountedFleet.mode !== fleetState() || mountedFleet.ids !== machinesParam())) {
+      history.replaceState(history.state, '', scopeHash(mountedFleet.ids !== machinesParam()));
+      return renderRoute({ focus: false, restore: false });
+    }
+    if (scopeBar.element.isConnected) paintScope();
+    if (view === currentView) await refreshPanels(callbacks, view);
   });
+  return lastRefresh;
 }
 
 function startRefreshTimer() {
@@ -861,7 +1110,7 @@ function parseHash() {
   const [path, search = ''] = raw.split('?');
   const query = new URLSearchParams(search);
   const parts = path.split('/').filter(Boolean);
-  if (parts.length && MOVED_ROUTES[parts[0]]) {
+  if (parts.length && Object.hasOwn(MOVED_ROUTES, parts[0])) {
     const moved = MOVED_ROUTES[parts[0]];
     // Rewrite the address rather than only resolving it, so a stale bookmark
     // corrects itself and the URL never disagrees with the page on screen.
@@ -869,7 +1118,7 @@ function parseHash() {
     history.replaceState(null, '', `#/${moved}`);
     return { name: moved, param: null };
   }
-  if (parts.length && !PAGES[parts[0]]) {
+  if (parts.length && !Object.hasOwn(PAGES, parts[0])) {
     // An in-page anchor such as the skip link, not a route. Stay on the current
     // page rather than throwing the user back to the default one.
     return { name: currentRoute || DEFAULT_ROUTE, param: currentParam };
@@ -878,62 +1127,95 @@ function parseHash() {
   return { name, param: parts[1] || null, query };
 }
 
-// isUserBusy reports whether the person is mid-interaction with a control, in
-// which case a background redraw would take the focus or the text away.
-function isUserBusy() {
+const FIELD_PAUSE = 'while a field has focus';
+
+// The scheduler and the visible pause notice must agree about what blocks a tick.
+function refreshPauseReason() {
+  if (document.hidden) return 'while this tab is hidden';
   // A drag in flight comes first, because the browser parks focus on the body
   // for the duration of one — so every test below would say nobody is busy at
   // the exact moment a redraw would cancel what they are doing.
-  if (draggedId !== null) return true;
+  if (draggedId !== null) return 'while reordering machines';
 
   const active = document.activeElement;
-  if (!active || active === document.body) return false;
-  if (document.querySelector('dialog[open]')) return true;
+  if (!active || active === document.body) return '';
+  if (document.querySelector('dialog[open]')) return 'while a dialog is open';
   // A held grip is mid-reorder before any key is pressed. It is a <button>, so
   // it is natively focusable and matches none of the tests below.
-  if (active.classList.contains('mcard-grip')) return true;
-  return ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName)
-    || active.isContentEditable;
+  if (active.classList.contains('mcard-grip')) return 'while reordering machines';
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName) || active.isContentEditable) {
+    return FIELD_PAUSE;
+  }
+  return '';
+}
+
+function paintRefreshStatus() {
+  const status = document.querySelector('[data-refresh-status]');
+  if (!status) return;
+  const reason = refreshPauseReason();
+  const message = reason ? `Auto-refresh paused ${reason}.` : 'Auto-refresh on';
+  if (status.textContent !== message) status.textContent = message;
 }
 
 let currentView = null;
 let currentRoute = null;
 let currentParam = null;
+let mountedFleet = null;
 
-async function renderRoute({focus = true} = {}) {
+async function renderRoute({focus = true, restore = true} = {}) {
   currentView?.dispose();
   refreshers.clear();
   if (!session || loggingOut) return;
   const viewScope = latestRequests();
   currentView = viewScope;
   const { name, param, query = new URLSearchParams() } = parseHash();
-  if (name === 'attackers') {
-    if (WINDOWS.includes(query.get('window'))) activeWindow = query.get('window');
-    if (query.has('machines')) {
+  currentRoute = name;
+  currentParam = param;
+  const scoped = fleetView() || (name === 'machines' && param && Number.isFinite(Number(param)));
+  if (scoped && restore) {
+    if (query.has('window') || query.has('as_of')) {
+      const previous = timeScope();
+      const value = query.get('window');
+      if (!setTimeScope(value, query.get('as_of'))) {
+        setTimeScope(WINDOWS.includes(value) ? value : '24h');
+        toast('Invalid time range. Showing a moving window.', 'error');
+      }
+      if (previous.window !== timeScope().window || previous.as_of !== timeScope().as_of) updateMachineLinks();
+    }
+    if (fleetView() && query.has('machines')) {
       const ids = query.get('machines').split(',').filter(id => /^[1-9]\d*$/.test(id)).map(Number).filter(Number.isSafeInteger);
       const known = new Set(machines.map(machine => machine.id));
       selected = [...new Set(ids)].filter(id => !machineListKnown() || known.has(id));
-      writeSelected(); renderSidebar();
+      writeSelected();
+      syncSelection();
     }
   }
-  currentRoute = name;
-  currentParam = param;
-
   document.querySelectorAll('.nav-link').forEach((link) => {
     if (link.dataset.route === name) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
 
+  mountedFleet = fleetView() ? { mode: fleetState(), ids: machinesParam() } : null;
   const view = document.getElementById('view');
-  view.innerHTML = '';
   const mount = document.createElement('div');
   mount.className = 'view';
-  view.appendChild(mount);
+  if (scoped) {
+    if (scopeBar.element.parentNode === view) scopeBar.element.nextElementSibling.replaceWith(mount);
+    else view.replaceChildren(scopeBar.element, mount);
+    history.replaceState(history.state, '', scopeHash());
+    paintScope();
+    if (mountedFleet && mountedFleet.mode !== 'active') {
+      paintEmptyScope(mount, mountedFleet.mode);
+      if (focus && !isDrawerOpen()) focusHeading(mount);
+      return;
+    }
+  } else view.replaceChildren(mount);
 
   try {
     const module = await PAGES[name]();
     if (viewScope !== currentView || viewScope.signal.aborted || !mount.isConnected) return;
-    const rendering = module.render(mount, param, viewScope.signal, query);
+    const rendering = module.render(mount, param, viewScope.signal, scoped ? parseHash().query : query);
+    paintRefreshStatus();
     const heading = focus && !isDrawerOpen() ? focusHeading(mount) : null;
     await rendering;
     if (heading && !heading.isConnected && viewScope === currentView && !viewScope.signal.aborted && document.activeElement === document.body) focusHeading(mount);
@@ -959,10 +1241,24 @@ export function signOutAfterPasswordChange() {
 
 function showLogin(message) {
   setDrawer(false, {restore:false});
+  discardModal();
+  wantedOrder = null;
   loggingOut = false;
+  logoutAttempt = null;
+  document.getElementById('logout-btn').disabled = false;
   currentView?.dispose();
   currentView = null;
   machineRequests.cancel();
+  clearActivity();
+  machines = [];
+  machineColours.clear();
+  sidebarCards.clear();
+  draggedId = null;
+  machineState = null;
+  document.getElementById('side-refresh-state')?.remove();
+  document.getElementById('side-list').replaceChildren();
+  document.getElementById('side-count').textContent = '';
+  document.getElementById('view').replaceChildren();
   session = null;
   stopRefreshTimer();
   refreshers.clear();
@@ -992,6 +1288,9 @@ async function startApp() {
   authRoot().hidden = true;
   appRoot().hidden = false;
 
+  // Warm the browser's module cache during the registry read. renderRoute
+  // resolves the latest hash and handles any import failure on the right view.
+  PAGES[parseHash().name]().catch(() => {});
   try {
     await loadMachines();
   } catch (error) {
@@ -1094,16 +1393,55 @@ function wireAuthForms() {
 }
 
 async function logout() {
+  if (logoutAttempt || !session) return;
+  const attempt = { session };
+  logoutAttempt = attempt;
+  const isCurrent = () => logoutAttempt === attempt && session === attempt.session;
+  const button = document.getElementById('logout-btn');
+  button.disabled = true;
   loggingOut = true;
   currentView?.dispose();
+  currentView = null;
+  refreshers.clear();
   machineRequests.cancel();
+  clearActivity();
   stopRefreshTimer();
+  setDrawer(false, {restore:false});
+  const view = document.getElementById('view');
+  view.innerHTML = emptyState({ title: 'Signing out…', text: 'Waiting for the server to confirm sign-out.', glyph: 'logout' });
   try {
-    await api('/logout', { method: 'POST', allowAuthRedirect: false });
+    try {
+      await api('/logout', { method: 'POST', allowAuthRedirect: false });
+    } catch (error) {
+      if (!isCurrent()) return;
+      if (error.status !== 403) throw error;
+      // Another tab may have replaced the cookie, leaving this tab's CSRF
+      // token behind. Refresh it and retry once, without hiding any failure.
+      const refreshed = await api('/session', { allowAuthRedirect: false });
+      if (!isCurrent()) return;
+      session = refreshed;
+      attempt.session = refreshed;
+      await api('/logout', { method: 'POST', allowAuthRedirect: false });
+    }
+    if (isCurrent()) showLogin('You have been signed out.');
   } catch (error) {
-    /* the session is gone either way */
+    if (!isCurrent()) return;
+    if (error.status === 401) {
+      showLogin('Your session has expired. You are signed out.');
+      return;
+    }
+    // Keep the session and cookie available for retry. The server may still
+    // recognise them, so a login form or a success message would be misleading.
+    renderError(view, new Error(`${error.message} Sign-out could not be confirmed. Your session may still be active. Retry signing out before leaving this browser.`), logout);
+    const retry = view.querySelector('[data-retry]');
+    retry.textContent = 'Retry sign out';
+    retry.focus();
+  } finally {
+    if (logoutAttempt === attempt) {
+      logoutAttempt = null;
+      button.disabled = false;
+    }
   }
-  showLogin('You have been signed out.');
 }
 
 /* ---------------- shell wiring ---------------- */
@@ -1134,6 +1472,7 @@ function setDrawer(open, {restore = true} = {}) {
 }
 
 function wireSidebar() {
+  wireMachineCards(document.getElementById('side-list'));
   const drawerButton = document.getElementById('drawer-btn');
   drawerButton.innerHTML = icon('server', 16);
   drawerButton.addEventListener('click', () => setDrawer(!isDrawerOpen()));
@@ -1185,6 +1524,7 @@ function init() {
   wireAuthForms();
   wireSidebar();
   wireBackToTop();
+  document.getElementById('view').addEventListener('click', copyInvestigation);
 
   document.getElementById('logout-btn').innerHTML = icon('logout', 16);
   document.getElementById('logout-btn').addEventListener('click', logout);
@@ -1203,19 +1543,12 @@ function init() {
 
   window.addEventListener('hashchange', () => {
     setDrawer(false, {restore:false});
-    renderRoute();
+    // startApp will mount the latest route once the first registry read settles.
+    if (currentView) renderRoute();
   });
-  document.addEventListener('machines-changed', () => {
-    if (parseHash().name === 'attackers') {
-      const query = parseHash().query;
-      const state = attackerState(query);
-      const previous = (query?.get('machines') || '0').split(',').sort().join(',');
-      const next = machinesParam().split(',').sort().join(',');
-      if (previous !== next) state.page = 1;
-      history.replaceState(history.state,'',attackerHash(state,machinesParam(),getWindow()));
-    }
-    renderRoute({focus:false});
-  });
+  for (const event of ['focusin', 'focusout', 'dragstart', 'dragend', 'drop', 'visibilitychange']) {
+    document.addEventListener(event, paintRefreshStatus);
+  }
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) runRefresh();
   });

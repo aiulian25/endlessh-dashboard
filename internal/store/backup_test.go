@@ -946,3 +946,150 @@ func assertBackupFileCount(t *testing.T, directory string, want int) {
 		t.Errorf("backup files = %d %v, want %d", len(entries), names, want)
 	}
 }
+
+// `make run` sets DATA_DIR=./data, so every path below is relative, as there.
+func TestBackupAndRestoreStagingWorkWithRelativePaths(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const (
+		directory = "data"
+		database  = "data/endlessh.db"
+	)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(database)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer store.Close()
+	if err := store.Migrate(context.Background()); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	manager := NewBackupManager(store, filepath.Join(directory, "backups"), database, 3)
+	if err := manager.EnsureDirectory(); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := manager.Create(context.Background())
+	if err != nil {
+		t.Fatalf("Create with a relative data directory: %v", err)
+	}
+	if err := VerifyDatabaseFile(filepath.Join(directory, "backups", backup.Name)); err != nil {
+		t.Fatalf("VerifyDatabaseFile with a relative path: %v", err)
+	}
+	if err := manager.StageRestore(backup.Name); err != nil {
+		t.Fatalf("StageRestore with a relative data directory: %v", err)
+	}
+	if _, err := os.Stat(database + restorePendingExt); err != nil {
+		t.Fatalf("the restore was not staged: %v", err)
+	}
+}
+
+// twoMarkedBackups returns two stored backups with different contents: the
+// second holds a machine the first does not.
+func twoMarkedBackups(t *testing.T, store *Store, manager *BackupManager) (BackupInfo, BackupInfo) {
+	t.Helper()
+	first, err := manager.Create(context.Background())
+	if err != nil {
+		t.Fatalf("Create first: %v", err)
+	}
+	createMachine(t, store, "only-in-the-second")
+	// Backup names carry a one-second timestamp, and the same second returns the same file.
+	time.Sleep(1100 * time.Millisecond)
+	second, err := manager.Create(context.Background())
+	if err != nil {
+		t.Fatalf("Create second: %v", err)
+	}
+	if first.Name == second.Name {
+		t.Fatal("the two backups share a name")
+	}
+	return first, second
+}
+
+func TestSecondRestoreCannotReplaceTheOneAlreadyStaged(t *testing.T) {
+	store, manager, directory := newBackupManager(t, 5)
+	first, second := twoMarkedBackups(t, store, manager)
+	pending := manager.databasePath + restorePendingExt
+
+	if err := manager.StageRestore(first.Name); err != nil {
+		t.Fatalf("StageRestore: %v", err)
+	}
+	chosen, err := os.ReadFile(pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := os.ReadFile(filepath.Join(directory, second.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manager.databasePath+restorePreviousExt, other, backupFileMode); err != nil {
+		t.Fatal(err)
+	}
+
+	attempts := map[string]func() error{
+		"a stored backup":          func() error { return manager.StageRestore(second.Name) },
+		"an upload":                func() error { return manager.StageRestoreFromReader(strings.NewReader(string(other))) },
+		"the pre-restore database": manager.StagePreviousRestore,
+	}
+	for source, stage := range attempts {
+		if err := stage(); !errors.Is(err, ErrRestoreAlreadyStaged) {
+			t.Errorf("staging %s over a staged restore = %v, want ErrRestoreAlreadyStaged", source, err)
+		}
+		if staged, err := os.ReadFile(pending); err != nil || string(staged) != string(chosen) {
+			t.Fatalf("staging %s replaced the restore that was already accepted (%v)", source, err)
+		}
+	}
+}
+
+func TestRestoreThatCannotBeMadeDurableIsWithdrawn(t *testing.T) {
+	_, manager, _ := newBackupManager(t, 5)
+	backup, err := manager.Create(context.Background())
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	pending := manager.databasePath + restorePendingExt
+	durable := manager.files.syncDirectory
+	// Fail the directory sync that follows publication, and only that one.
+	manager.files.syncDirectory = func(path string) error {
+		if _, err := os.Lstat(pending); err == nil {
+			return errors.New("synthetic directory sync failure")
+		}
+		return durable(path)
+	}
+
+	err = manager.StageRestore(backup.Name)
+	if err == nil || errors.Is(err, ErrRestoreOutcomeUnknown) {
+		t.Fatalf("StageRestore = %v, want a plain failure", err)
+	}
+	if _, statErr := os.Lstat(pending); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("a restore reported as failed is still staged and would apply at the next start: %v", statErr)
+	}
+
+	manager.files.syncDirectory = durable
+	if err := manager.StageRestore(backup.Name); err != nil {
+		t.Fatalf("StageRestore after the failure cleared: %v", err)
+	}
+}
+
+func TestRestoreThatCannotBeWithdrawnIsReportedAsUnknown(t *testing.T) {
+	_, manager, _ := newBackupManager(t, 5)
+	backup, err := manager.Create(context.Background())
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	pending := manager.databasePath + restorePendingExt
+	durable := manager.files.syncDirectory
+	manager.files.syncDirectory = func(path string) error {
+		if _, err := os.Lstat(pending); err == nil {
+			return errors.New("synthetic directory sync failure")
+		}
+		return durable(path)
+	}
+	manager.files.withdraw = func(string) error { return errors.New("synthetic removal failure") }
+
+	if err := manager.StageRestore(backup.Name); !errors.Is(err, ErrRestoreOutcomeUnknown) {
+		t.Fatalf("StageRestore = %v, want ErrRestoreOutcomeUnknown", err)
+	}
+	if _, err := os.Lstat(pending); err != nil {
+		t.Fatalf("the test did not leave the file in place: %v", err)
+	}
+}

@@ -40,6 +40,7 @@ var windows = map[string]struct {
 const defaultWindow = "24h"
 
 type Server struct {
+	reads       *readCache
 	config      *config.Config
 	store       *store.Store
 	auth        *auth.Service
@@ -65,6 +66,7 @@ func NewServer(
 	restart chan<- struct{},
 ) *Server {
 	return &Server{
+		reads:       newReadCache(),
 		config:      configuration,
 		store:       dataStore,
 		auth:        authService,
@@ -101,11 +103,17 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/attackers", s.protected(s.handleAttackers))
 	mux.Handle("GET /api/attackers/countries", s.protected(s.handleAttackerCountries))
 	mux.Handle("GET /api/ports", s.protected(s.handlePortSummary))
+	mux.Handle("GET /api/review", s.protected(s.handleReview))
 	mux.Handle("GET /api/geo/points", s.protected(s.handleGeoPoints))
 	mux.Handle("GET /api/geo/countries", s.protected(s.handleGeoCountries))
 
 	mux.Handle("GET /api/backups", s.protected(s.handleListBackups))
 	mux.Handle("POST /api/backups", s.protected(s.handleCreateBackup))
+	// "previous" is the database the last restore replaced. The literal segment
+	// wins over {name}, whose pattern could never match it anyway.
+	mux.Handle("GET /api/backups/previous", s.protected(s.handlePreviousBackup))
+	mux.Handle("GET /api/backups/previous/download", s.protected(s.handleDownloadPreviousBackup))
+	mux.Handle("POST /api/backups/previous/restore", s.protected(s.handleRestorePreviousBackup))
 	mux.Handle("GET /api/backups/{name}", s.protected(s.handleDownloadBackup))
 	mux.Handle("POST /api/backups/{name}/restore", s.protected(s.handleRestoreBackup))
 	mux.Handle("DELETE /api/backups/{name}", s.protected(s.handleDeleteBackup))
@@ -140,6 +148,10 @@ func (s *Server) handleReady(writer http.ResponseWriter, _ *http.Request) {
 }
 
 func writeJSON(writer http.ResponseWriter, status int, payload any) {
+	writeJSONLimit(writer, status, payload, 0)
+}
+
+func writeJSONLimit(writer http.ResponseWriter, status int, payload any, maxBytes int) {
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if payload == nil {
 		writer.WriteHeader(status)
@@ -150,6 +162,10 @@ func writeJSON(writer http.ResponseWriter, status int, payload any) {
 		slog.Error("encode API response", "error", err)
 		writer.WriteHeader(http.StatusInternalServerError)
 		writer.Write([]byte("{\"error\":\"could not encode response\"}\n"))
+		return
+	}
+	if maxBytes > 0 && len(encoded)+1 > maxBytes {
+		writeError(writer, http.StatusUnprocessableEntity, "chart exceeds the response budget, select fewer machines or a narrower chart")
 		return
 	}
 	writer.WriteHeader(status)
@@ -183,7 +199,7 @@ func decodeJSON(writer http.ResponseWriter, request *http.Request, target any) b
 // resolveMachines turns the ?machines= parameter into the machines to report
 // on, defaulting to every enabled machine.
 func (s *Server) resolveMachines(request *http.Request) ([]store.Machine, error) {
-	all, err := s.registry.List(request.Context())
+	all, err := s.listMachines(request.Context())
 	if err != nil {
 		return nil, err
 	}

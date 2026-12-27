@@ -287,3 +287,109 @@ func TestBackingUpTwiceInOneSecondIsNotAnError(t *testing.T) {
 		t.Errorf("backups listed = %d, want 1", len(backups))
 	}
 }
+
+// previousRestoreExt mirrors restorePreviousExt in internal/store, restated for
+// the same reason as pendingRestoreExt above.
+const previousRestoreExt = ".previous"
+
+func TestPreRestoreDatabaseCanBeDownloadedAndRestored(t *testing.T) {
+	testHarness := newSignedInHarness(t)
+	previousPath := testHarness.databasePath + previousRestoreExt
+
+	// Before any restore there is nothing to undo, and that is not an error.
+	assertStatus(t, "GET previous, none", testHarness.request(http.MethodGet, "/api/backups/previous", nil), http.StatusNoContent)
+	assertStatus(t, "download previous, none", testHarness.request(http.MethodGet, "/api/backups/previous/download", nil), http.StatusNotFound)
+	assertStatus(t, "restore previous, none", testHarness.request(http.MethodPost, "/api/backups/previous/restore", nil), http.StatusNotFound)
+	if testHarness.stagedRestoreExists() || testHarness.restartWasRequested() {
+		t.Fatal("a missing pre-restore database still staged a restore or asked for a restart")
+	}
+
+	// A confirmed restore leaves a standalone snapshot here; a backup is one.
+	created := testHarness.request(http.MethodPost, "/api/backups", nil)
+	assertStatus(t, "POST /api/backups", created, http.StatusCreated)
+	var backup backupResponse
+	created.decode(t, &backup)
+	snapshot := testHarness.request(http.MethodGet, "/api/backups/"+backup.Name, nil).body
+	if err := os.WriteFile(previousPath, snapshot, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	described := testHarness.request(http.MethodGet, "/api/backups/previous", nil)
+	assertStatus(t, "GET previous", described, http.StatusOK)
+	var previous backupResponse
+	described.decode(t, &previous)
+	if previous.Name != filepath.Base(previousPath) || previous.Size != int64(len(snapshot)) || previous.CreatedAt.IsZero() {
+		t.Fatalf("pre-restore database described as %+v", previous)
+	}
+	var listed []backupResponse
+	testHarness.request(http.MethodGet, "/api/backups", nil).decode(t, &listed)
+	if len(listed) != 1 || listed[0].Name != backup.Name {
+		t.Fatalf("the backup list changed shape: %+v", listed)
+	}
+
+	downloaded := testHarness.request(http.MethodGet, "/api/backups/previous/download", nil)
+	assertStatus(t, "download previous", downloaded, http.StatusOK)
+	if !bytes.Equal(downloaded.body, snapshot) || !strings.Contains(downloaded.header.Get("Content-Disposition"), previous.Name) {
+		t.Fatal("the download is not the pre-restore database under its own name")
+	}
+
+	answer := testHarness.request(http.MethodPost, "/api/backups/previous/restore", nil)
+	assertStatus(t, "restore previous", answer, http.StatusAccepted)
+	staged, err := os.ReadFile(testHarness.databasePath + pendingRestoreExt)
+	if err != nil || !bytes.Equal(staged, snapshot) {
+		t.Fatalf("the undo did not stage the pre-restore database: %v", err)
+	}
+	if !testHarness.restartWasRequested() {
+		t.Error("the undo was accepted but no restart was requested")
+	}
+}
+
+func TestPreRestoreFileThatIsNotADatabaseIsNotStaged(t *testing.T) {
+	testHarness := newSignedInHarness(t)
+	if err := os.WriteFile(testHarness.databasePath+previousRestoreExt, []byte("not a database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	answer := testHarness.request(http.MethodPost, "/api/backups/previous/restore", nil)
+	if answer.status == http.StatusAccepted || testHarness.stagedRestoreExists() || testHarness.restartWasRequested() {
+		t.Fatalf("a damaged pre-restore file was staged: HTTP %d", answer.status)
+	}
+}
+
+func TestSecondRestoreRequestIsRefusedOnEveryEndpoint(t *testing.T) {
+	testHarness := newSignedInHarness(t)
+	created := testHarness.request(http.MethodPost, "/api/backups", nil)
+	assertStatus(t, "POST /api/backups", created, http.StatusCreated)
+	var backup backupResponse
+	created.decode(t, &backup)
+	snapshot := testHarness.request(http.MethodGet, "/api/backups/"+backup.Name, nil).body
+	if err := os.WriteFile(testHarness.databasePath+previousRestoreExt, snapshot, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	assertStatus(t, "first restore", testHarness.request(http.MethodPost, "/api/backups/"+backup.Name+"/restore", nil), http.StatusAccepted)
+	if !testHarness.restartWasRequested() {
+		t.Fatal("the accepted restore did not ask for a restart")
+	}
+	staged, err := os.ReadFile(testHarness.databasePath + pendingRestoreExt)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := map[string]response{
+		"stored backup":        testHarness.request(http.MethodPost, "/api/backups/"+backup.Name+"/restore", nil),
+		"upload":               testHarness.uploadBackup(restoreUploadField, "other.db", snapshot),
+		"pre-restore database": testHarness.request(http.MethodPost, "/api/backups/previous/restore", nil),
+	}
+	for source, answer := range second {
+		assertStatus(t, "second restore from "+source, answer, http.StatusConflict)
+		if message := answer.errorPayload(t).Error; !strings.Contains(message, "already staged") {
+			t.Errorf("second restore from %s said %q", source, message)
+		}
+	}
+	if testHarness.restartWasRequested() {
+		t.Fatal("a refused restore asked for a restart")
+	}
+	if after, err := os.ReadFile(testHarness.databasePath + pendingRestoreExt); err != nil || !bytes.Equal(after, staged) {
+		t.Fatalf("a refused restore changed the staged file: %v", err)
+	}
+}

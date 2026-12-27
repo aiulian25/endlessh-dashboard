@@ -25,10 +25,12 @@ function connectionsOf(entry) {
 
 // bucket keeps the top countries apart and folds the long tail into one slice,
 // because a ring of forty hairlines says less than eight slices and an "Other".
-function bucket(countries) {
+function bucket(countries, countryHref) {
   const ordered = [...countries].sort((left, right) => connectionsOf(right) - connectionsOf(left));
   const top = ordered.slice(0, PALETTE_SIZE).map((entry, index) => ({
     label: countryName(entry),
+    key: entry.country_key,
+    href: entry.country_key && countryHref?.(entry.country_key),
     value: connectionsOf(entry),
     colour: paletteClass(index),
   }));
@@ -60,14 +62,14 @@ function countryWord(count) {
   return count === 1 ? 'country' : 'countries';
 }
 
-export function renderDonut(host, countries) {
+export function renderDonut(host, countries, countryHref) {
   const rows = (countries || []).filter((entry) => connectionsOf(entry) > 0);
   if (!rows.length) {
     host.innerHTML = '';
     return;
   }
 
-  const segments = bucket(rows);
+  const segments = bucket(rows, countryHref);
   const total = segments.reduce((sum, segment) => sum + segment.value, 0);
 
   let angle = 0;
@@ -75,13 +77,19 @@ export function renderDonut(host, countries) {
     const sweep = Math.min(MAX_SWEEP, (segment.value / total) * FULL_TURN);
     const path = ringSlice(angle, angle + sweep);
     angle += sweep;
-    return `<path class="donut-seg ${segment.colour}" d="${path}"></path>`;
+    const slice = `<path class="donut-seg ${segment.colour}" d="${path}"></path>`;
+    // Keyboard users have one tab stop per country in the adjacent legend.
+    return segment.href
+      ? `<a href="${esc(segment.href)}" tabindex="-1"><title>${esc(segment.label)}</title>${slice}</a>`
+      : slice;
   }).join('');
 
   const legend = segments.map((segment) => `
     <div class="lg-row">
       <span class="legend-swatch ${segment.colour}"></span>
-      <span class="lg-name">${esc(segment.label)}</span>
+      ${segment.href
+        ? `<a class="lg-name" data-focus-key="${esc(segment.key)}" href="${esc(segment.href)}">${esc(segment.label)}</a>`
+        : `<span class="lg-name">${esc(segment.label)}</span>`}
       <span class="lg-val mono">${esc(fmtNumber(segment.value))}</span>
       <span class="lg-pct mono">${esc(percent(segment.value, total))}%</span>
     </div>`).join('');

@@ -38,7 +38,7 @@ func BenchmarkDashboardQueries(b *testing.B) {
 				// shapes, including the production country expression and enrichment query.
 				benchmarkPlan(b, s, "ip-update", `UPDATE attackers SET isp=? WHERE ip_address=?`, "fixture", queryBenchmarkIP(0, size))
 				benchmarkPlan(b, s, "page", `SELECT machine_id,ip_address FROM attackers WHERE machine_id IN (1,2,3,4,5,6,7,8,9,10) AND last_measured_activity_at>=? ORDER BY trapped_seconds DESC,ip_address,machine_id LIMIT 50 OFFSET ?`, now.Add(-90*24*time.Hour).Unix(), size*3/4)
-				benchmarkPlan(b, s, "page-details", attackerPageQuery(" WHERE attackers.machine_id IN (1,2,3,4,5,6,7,8,9,10) AND last_measured_activity_at>=? AND last_measured_activity_at<?", "trapped_seconds", "DESC"), now.Add(-90*24*time.Hour).Unix(), now.Add(time.Minute).Unix(), 50, size*3/4)
+				benchmarkPlan(b, s, "page-details", orderedAttackerPage(" WHERE attackers.machine_id IN (1,2,3,4,5,6,7,8,9,10) AND last_measured_activity_at>=? AND last_measured_activity_at<?", "trapped_seconds", "DESC", false), now.Add(-90*24*time.Hour).Unix(), now.Add(time.Minute).Unix(), 50, size*3/4)
 				benchmarkPlan(b, s, "page-wide-reference", benchmarkWidePageQuery(" WHERE attackers.machine_id IN (1,2,3,4,5,6,7,8,9,10) AND last_measured_activity_at>=? AND last_measured_activity_at<?"), now.Add(-90*24*time.Hour).Unix(), now.Add(time.Minute).Unix(), 50, size*3/4)
 				benchmarkPlan(b, s, "countries", `SELECT `+countryKeySQL+`,COUNT(DISTINCT ip_address),SUM(connections) FROM attackers WHERE machine_id IN (1,2,3,4,5,6,7,8,9,10) AND last_measured_activity_at>=? GROUP BY `+countryKeySQL, now.Add(-24*time.Hour).Unix())
 				benchmarkPlan(b, s, "enrichment", enrichmentDueQuery, "fixture", "fixture", now.Unix(), "fixture", 100)

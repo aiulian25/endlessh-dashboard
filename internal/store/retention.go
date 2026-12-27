@@ -80,6 +80,9 @@ func (s *Store) Prune(ctx context.Context, cutoff time.Time) (PruneStats, error)
 	if err := transaction.Commit(); err != nil {
 		return stats, err
 	}
+	if stats.Attackers > 0 {
+		s.geographyRevision.Add(1)
+	}
 	if _, err := s.database.ExecContext(ctx, "PRAGMA incremental_vacuum"); err != nil {
 		return stats, fmt.Errorf("incremental vacuum: %w", err)
 	}

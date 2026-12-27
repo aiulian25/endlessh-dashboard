@@ -12,7 +12,13 @@ import (
 	"endlessh-dashboard/internal/credentials"
 )
 
+// A file: address has no way to spell a relative path: the first segment would
+// be read as a host name and SQLite refuses it. Callers that were handed a
+// relative path, such as a test or a tool, get the same file by its full name.
 func readOnlyURI(path string) string {
+	if absolute, err := filepath.Abs(path); err == nil {
+		path = absolute
+	}
 	u := url.URL{Scheme: "file", Path: path}
 	return u.String() + "?mode=ro&_pragma=trusted_schema(OFF)"
 }
@@ -134,7 +140,7 @@ func verifyApplicationDatabase(ctx context.Context, database *sql.DB, directory 
 	if err != nil {
 		return err
 	}
-	directory, err = os.MkdirTemp(directory, ".endlessh-verify-*")
+	directory, err = os.MkdirTemp(directory, verifyTempPattern)
 	if err != nil {
 		return err
 	}

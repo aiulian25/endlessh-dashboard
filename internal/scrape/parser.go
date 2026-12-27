@@ -96,6 +96,11 @@ func RawClientSeriesKey(metric, ip, port string) string {
 // time, so an IP whose lookup failed once ("Unknown") and succeeded later has
 // two genuine counters that add up. Address aliases and any other label still
 // collapse to one identity, where only identical values are accepted.
+//
+// Adding them up before differencing relies on how the exporter retires them:
+// it removes every counter of an address at once, matching on the ip label
+// alone, so one of the two cannot disappear or restart while the other stays.
+// If an exporter ever removed them one by one, each would need its own baseline.
 func clientCounterIdentity(rawKey string, labels map[string]string) string {
 	return rawKey + "|" + labels[LabelCountry] + "|" + labels[LabelLocation] + "|" + labels[LabelGeohash]
 }

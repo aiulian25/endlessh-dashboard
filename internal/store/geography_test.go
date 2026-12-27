@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +74,52 @@ func geographyFixture(t *testing.T, store *Store) (Machine, Machine) {
 	}}})
 
 	return alpha, beta
+}
+
+func TestGeographyAggregateBoundaries(t *testing.T) {
+	s, _ := newStore(t)
+	a, b := createMachine(t, s, "a"), createMachine(t, s, "b")
+	lat, lon := coordinate(52.5, 13.4)
+	row := AttackerDelta{
+		IPAddress: "192.0.2.1", CountryCode: "DE", Latitude: lat, Longitude: lon,
+		Connections: math.MaxInt64 - 1, TrappedSeconds: math.MaxFloat64 / 2,
+	}
+	applyScrape(t, s, ScrapeDelta{MachineID: a.ID, At: baseTime, Attackers: []AttackerDelta{row}})
+	row.Connections = 1
+	applyScrape(t, s, ScrapeDelta{MachineID: b.ID, At: baseTime, Attackers: []AttackerDelta{row}})
+
+	ctx := context.Background()
+	ids := []int64{a.ID, b.ID}
+	points, err := s.GeoPoints(ctx, ids, baseTime)
+	if err != nil || len(points) != 1 || points[0].Attackers != 1 ||
+		points[0].Connections != math.MaxInt64 || points[0].TrappedSeconds != math.MaxFloat64 {
+		t.Fatalf("map at the representable limits = %+v, %v", points, err)
+	}
+	countries, err := s.CountryTotals(ctx, ids, baseTime)
+	if err != nil || len(countries) != 1 || countries[0].Attackers != 1 || countries[0].Connections != math.MaxInt64 {
+		t.Fatalf("country at the representable limit = %+v, %v", countries, err)
+	}
+
+	// One more connection at another place overflows the country only. Both
+	// places and the original single-machine totals must remain queryable.
+	otherLat, otherLon := coordinate(48.1, 11.6)
+	applyScrape(t, s, ScrapeDelta{MachineID: b.ID, At: baseTime.Add(time.Minute), Attackers: []AttackerDelta{
+		{IPAddress: "192.0.2.2", CountryCode: "DE", Latitude: otherLat, Longitude: otherLon, Connections: 1},
+	}})
+	for _, observed := range []bool{false, true} {
+		countries, err = s.CountryTotals(ctx, ids, baseTime, observed)
+		if err != nil || len(countries) != 0 {
+			t.Fatalf("overflowing country (observed=%t) = %+v, %v", observed, countries, err)
+		}
+	}
+	points, err = s.GeoPoints(ctx, ids, baseTime)
+	if err != nil || len(points) != 2 || points[0].Connections != math.MaxInt64 || points[1].Connections != 1 {
+		t.Fatalf("individually valid places = %+v, %v", points, err)
+	}
+	countries, err = s.CountryTotals(ctx, []int64{a.ID}, baseTime)
+	if err != nil || len(countries) != 1 || countries[0].Connections != math.MaxInt64-1 {
+		t.Fatalf("single-machine country = %+v, %v", countries, err)
+	}
 }
 
 func TestGeoPointsGroupByPlace(t *testing.T) {
@@ -279,7 +326,9 @@ func TestListAttackersCarriesGeography(t *testing.T) {
 	}
 }
 
-func TestAttackersMissingLocation(t *testing.T) {
+func TestEnrichmentDueQueuesAddressesThatAreNotFullyPlaced(t *testing.T) {
+	const generation = "fixture"
+	due := baseTime.Add(time.Hour)
 	store, _ := newStore(t)
 	ctx := context.Background()
 	alpha := createMachine(t, store, "alpha")
@@ -297,9 +346,9 @@ func TestAttackersMissingLocation(t *testing.T) {
 		{IPAddress: "6.6.6.3"},
 	}})
 
-	missing, err := store.AttackersMissingLocation(ctx, 10)
+	missing, err := store.EnrichmentDue(ctx, generation, due, 10)
 	if err != nil {
-		t.Fatalf("AttackersMissingLocation: %v", err)
+		t.Fatalf("EnrichmentDue: %v", err)
 	}
 	if len(missing) != 3 {
 		t.Fatalf("got %+v, want every address that is not fully placed", missing)
@@ -322,9 +371,9 @@ func TestAttackersMissingLocation(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SetAttackerLocation: %v", err)
 	}
-	afterPlacing, err := store.AttackersMissingLocation(ctx, 10)
+	afterPlacing, err := store.EnrichmentDue(ctx, generation, due, 10)
 	if err != nil {
-		t.Fatalf("AttackersMissingLocation after placing: %v", err)
+		t.Fatalf("EnrichmentDue after placing: %v", err)
 	}
 	for _, entry := range afterPlacing {
 		if entry.IPAddress == "6.6.6.1" {
@@ -332,9 +381,9 @@ func TestAttackersMissingLocation(t *testing.T) {
 		}
 	}
 
-	limited, err := store.AttackersMissingLocation(ctx, 1)
+	limited, err := store.EnrichmentDue(ctx, generation, due, 1)
 	if err != nil {
-		t.Fatalf("AttackersMissingLocation with a limit: %v", err)
+		t.Fatalf("EnrichmentDue with a limit: %v", err)
 	}
 	if len(limited) != 1 {
 		t.Fatalf("limit of 1 returned %d rows", len(limited))
@@ -344,8 +393,8 @@ func TestAttackersMissingLocation(t *testing.T) {
 		t.Errorf("first row = %+v, want the most recently seen address", limited[0])
 	}
 
-	if none, err := store.AttackersMissingLocation(ctx, 0); err != nil || none != nil {
-		t.Errorf("AttackersMissingLocation with no limit = %v, %v, want nil, nil", none, err)
+	if none, err := store.EnrichmentDue(ctx, generation, due, 0); err != nil || none != nil {
+		t.Errorf("EnrichmentDue with no limit = %v, %v, want nil, nil", none, err)
 	}
 }
 
@@ -576,8 +625,8 @@ func TestGeoPointsCapsThePayloadKeepingTheBusiest(t *testing.T) {
 	ctx := context.Background()
 	machine := createMachine(t, store, "alpha")
 
-	// One more place than the cap allows, each with a different amount of
-	// traffic: the quietest is the one that must be dropped.
+	// More places than the cap allows, each with a different amount of
+	// traffic. A bubble with an invalid duration must not occupy a slot.
 	const extra = 20
 	attackers := make([]AttackerDelta, 0, maxGeoPoints+extra)
 	for index := range maxGeoPoints + extra {
@@ -591,6 +640,11 @@ func TestGeoPointsCapsThePayloadKeepingTheBusiest(t *testing.T) {
 			Latitude:    latitude,
 			Longitude:   longitude,
 		})
+	}
+	lat, lon := coordinate(60, 10)
+	for _, ip := range []string{"192.0.2.1", "192.0.2.2"} {
+		attackers = append(attackers, AttackerDelta{IPAddress: ip, Latitude: lat, Longitude: lon,
+			Connections: maxGeoPoints, TrappedSeconds: math.MaxFloat64})
 	}
 	applyScrape(t, store, ScrapeDelta{MachineID: machine.ID, At: baseTime, Attackers: attackers})
 
@@ -649,6 +703,14 @@ func TestCountryTotalsCeilingSitsAboveRealCardinality(t *testing.T) {
 			Country:     fmt.Sprintf("Country %04d", index),
 		})
 	}
+	// This group would rank first by distinct IPs. Each count fits the
+	// exporter's per-client limit, but together they exceed int64.
+	for i := range 1025 {
+		attackers = append(attackers, AttackerDelta{
+			IPAddress: fmt.Sprintf("192.0.%d.%d", i/256, i%256),
+			Country:   "Overflow", Connections: 1<<53 - 1,
+		})
+	}
 	applyScrape(t, store, ScrapeDelta{MachineID: machine.ID, At: baseTime, Attackers: attackers})
 
 	totals, err := store.CountryTotals(ctx, []int64{machine.ID}, time.Time{})
@@ -657,6 +719,9 @@ func TestCountryTotalsCeilingSitsAboveRealCardinality(t *testing.T) {
 	}
 	if len(totals) != maxCountryTotals {
 		t.Fatalf("CountryTotals returned %d rows, want the ceiling of %d", len(totals), maxCountryTotals)
+	}
+	if totals[0].Connections != maxCountryTotals+extra || totals[len(totals)-1].Connections != extra+1 {
+		t.Fatalf("invalid country displaced a valid result: first=%+v last=%+v", totals[0], totals[len(totals)-1])
 	}
 }
 
@@ -832,9 +897,9 @@ func TestBackfillIndexAppliesToAnExistingDatabase(t *testing.T) {
 		"SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?", backfillIndexName), 1)
 
 	// The data it was carrying is still there and still findable.
-	missing, err := reopened.AttackersMissingLocation(ctx, 10)
+	missing, err := reopened.EnrichmentDue(ctx, "fixture", baseTime.Add(time.Hour), 10)
 	if err != nil {
-		t.Fatalf("AttackersMissingLocation after the upgrade: %v", err)
+		t.Fatalf("EnrichmentDue after the upgrade: %v", err)
 	}
 	if len(missing) != 1 || missing[0].IPAddress != "198.51.100.7" {
 		t.Errorf("unplaced attackers after the upgrade = %+v, want the one that was there", missing)

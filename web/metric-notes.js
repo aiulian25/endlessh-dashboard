@@ -1,6 +1,6 @@
 /* Descriptions of sampled counters; all numeric activity semantics stay server-owned. */
 export const CONNECTION_TIME_NOTE = 'Connection time sums connection-seconds across concurrent connections and can exceed wall-clock time.';
-export const CUMULATIVE_NOTE = 'Row values are retained cumulative totals per machine/IP, including undated imports; the range selects rows, not per-IP window deltas. * marks undated imported or legacy history.';
+export const CUMULATIVE_NOTE = 'Row values are retained cumulative totals per machine/IP. The range selects rows. Per-IP counts for the selected period are unavailable. * marks undated imported or legacy history.';
 
 export function activityLabel(status) {
   if (status === 'trapped') return 'Recently active';
@@ -31,6 +31,8 @@ export const DOCS_SECTIONS = [
     entries: [
       ['Cumulative totals', 'Cumulative time and bytes cover dashboard history across the selected machines.'],
       ['Attacker rows', CUMULATIVE_NOTE],
+      ['Most recent measured activity', 'Ranks rows by the last measured counter increase. An unchanged observation leaves the activity date unchanged.'],
+      ['Opens per minute', 'Recorded opens divided by elapsed minutes across the selection. Compare previous period checks the preceding interval of equal length for the same machines and port. Both periods need complete coverage. If the current minute is still open, freeze the range and refresh after the next observations.'],
       ['Connection time', CONNECTION_TIME_NOTE],
       ['Window totals', 'Recorded subtotals of sampled counter deltas in the range; counter events are timed only between samples. Intervals with incomplete or unknown observations are shaded on the charts, and recovery timing may extend into earlier intervals.'],
     ],
@@ -40,8 +42,11 @@ export const DOCS_SECTIONS = [
     entries: [
       ['IP counts', 'Counts are distinct IPs per machine. An IP can appear on several machines, so per-machine counts need not add up to the overall distinct-IP count.'],
       ['Machine health', 'Degraded, down, stale, disabled and never-scraped are separate states. A machine that stops answering keeps its last readings on screen.'],
+      ['Reporting recently', 'An enabled machine whose latest scrape succeeded within two scrape intervals before the server check, even with no traffic. Future timestamps are stale. A failed first scrape also counts as never observed.'],
+      ['Collection times', 'Oldest success uses the last successful scrape of each selected enabled machine. Dashboard updated shows when this browser last received the summary and chart data together.'],
       ['Attackers range', 'Range: measured activity selects rows by their last measured counter growth. Range: exporter observation selects rows the exporter still reports, including unchanged samples and undated imports.'],
       ['Country counts', 'Distinct IPs across the selected machines and the chosen range and basis, before search and status filters.'],
+      ['Frozen ranges', 'Freezing the time range keeps its boundaries fixed. New scrapes can change cumulative totals and move rows between pages. Older rows can expire.'],
       ['Dates and ranges', 'Dates use UTC. A range includes its start and excludes its end.'],
     ],
   },

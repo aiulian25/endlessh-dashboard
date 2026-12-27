@@ -71,13 +71,13 @@ func TestPerPortIndependentResetMissingNewGenerationAndSums(t *testing.T) {
 	if totals.Opens != 53 || totals.BytesSent != 53 || totals.TrappedSeconds != 53 {
 		t.Fatalf("machine sum wrong %+v", totals)
 	}
-	healthy, err := db.TimeSeriesForPort(ctx, []store.Machine{m}, start.Add(time.Minute), start.Add(2*time.Minute), 60, "2222")
+	healthy, err := readChartSeries(ctx, db, []store.Machine{m}, start.Add(time.Minute), start.Add(2*time.Minute), 60, "2222")
 	if err != nil || healthy[0].Points[0].Coverage != "complete" {
 		t.Fatal("another port reset erased healthy coverage", err)
 	}
 	apply(3, -1, 260)
 	apply(4, 8, 280) // absence and recovery, no zero invention
-	recovered, err := db.TimeSeriesForPort(ctx, []store.Machine{m}, start.Add(3*time.Minute), start.Add(5*time.Minute), 60, "22")
+	recovered, err := readChartSeries(ctx, db, []store.Machine{m}, start.Add(3*time.Minute), start.Add(5*time.Minute), 60, "22")
 	if err != nil {
 		t.Fatal(err)
 	}

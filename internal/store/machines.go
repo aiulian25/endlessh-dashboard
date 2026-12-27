@@ -39,10 +39,27 @@ type Machine struct {
 	Colour              string
 	TargetGeneration    int64
 	TargetChangedAt     *time.Time
+	Collection          *MachineCollection
+}
+
+// MachineCollection describes retained evidence for this endpoint. Only the
+// dashboard machine list needs these reads, not the scheduler or range filters.
+type MachineCollection struct {
+	Baseline       bool
+	Sampled        bool
+	UndatedIPs     bool
+	MeasuredGrowth bool
 }
 
 const machineColumns = `id, name, host, port, metrics_path, group_label, enabled, created_at,
 	last_scrape_at, last_ok_at, consecutive_failures, last_error, colour, target_generation, target_changed_at_ns`
+
+// A registration change can alter the default scope or cascade to history.
+// Scrape status and display order only affect the registry.
+func (s *Store) machineChanged() {
+	s.registryRevision.Add(1)
+	s.geographyRevision.Add(1)
+}
 
 // SetMachineOrder records the sidebar order. Ids are positioned in the order
 // given; every machine not named is reset to unplaced, so it sorts after them by
@@ -68,15 +85,57 @@ func (s *Store) SetMachineOrder(ctx context.Context, machineIDs []int64) error {
 			return fmt.Errorf("set machine order: %w", err)
 		}
 	}
-	return transaction.Commit()
+	if err := transaction.Commit(); err != nil {
+		return err
+	}
+	s.registryRevision.Add(1)
+	return nil
 }
 
 func (s *Store) ListMachines(ctx context.Context) ([]Machine, error) {
-	rows, err := s.database.QueryContext(ctx,
-		// Hand-arranged machines first, in the arranged order; everything never
-		// placed by hand after them, by name, exactly as before this existed.
-		"SELECT "+machineColumns+` FROM machines
-		 ORDER BY sort_order IS NULL, sort_order, name COLLATE NOCASE`)
+	return s.listMachines(ctx, false)
+}
+
+// ListMachinesWithCollection reads milestones and status in one snapshot.
+// Changing the target clears counter_states and switches off lifetime imports,
+// but preserves older IPs and rollups. In the edit minute only per-generation
+// port data can distinguish new aggregate growth from the old endpoint.
+func (s *Store) ListMachinesWithCollection(ctx context.Context) ([]Machine, error) {
+	return s.listMachines(ctx, true)
+}
+
+// Only undated imports still awaiting their first measured change need a
+// separate explanation. The activity index includes the machine ID. Check
+// for any dated activity once before searching a large first import by ID.
+const collectionColumns = `,
+	EXISTS(SELECT 1 FROM counter_states WHERE machine_id=m.id),
+	EXISTS(SELECT 1 FROM counter_states WHERE machine_id=m.id AND updated_at=m.last_ok_at),
+	CASE WHEN m.target_changed_at_ns IS NULL THEN
+		EXISTS(SELECT 1 FROM attackers WHERE machine_id=m.id
+			AND last_measured_activity_at IS NULL AND has_undated_history=1)
+	ELSE 0 END,
+	CASE
+		WHEN EXISTS(SELECT 1 FROM machine_rollups WHERE machine_id=m.id
+			AND bucket > COALESCE(m.target_changed_at_ns/1000000000, -1)
+			AND (opens>0 OR closes>0 OR bytes_sent>0 OR trapped_seconds>0)) THEN 1
+		WHEN m.target_changed_at_ns IS NOT NULL AND EXISTS(
+			SELECT 1 FROM port_rollups p JOIN port_collection c USING(machine_id,generation)
+			WHERE p.machine_id=m.id AND c.started_at_ns>=m.target_changed_at_ns
+			AND p.bucket=m.target_changed_at_ns/60000000000*60
+			AND (p.opens>0 OR p.closes>0 OR p.bytes_sent>0 OR p.trapped_seconds>0)) THEN 1
+		WHEN NOT EXISTS(SELECT 1 FROM attackers WHERE last_measured_activity_at IS NOT NULL) THEN 0
+		ELSE EXISTS(SELECT 1 FROM attackers WHERE machine_id=m.id
+			AND last_measured_activity_at > COALESCE(m.target_changed_at_ns/1000000000, -1))
+	END`
+
+func (s *Store) listMachines(ctx context.Context, withCollection bool) ([]Machine, error) {
+	columns := machineColumns
+	if withCollection {
+		columns += collectionColumns
+	}
+	// Hand-arranged machines first, then unplaced machines by name.
+	rows, err := s.database.QueryContext(ctx, "SELECT "+columns+` FROM machines m
+		ORDER BY sort_order IS NULL, sort_order, name COLLATE NOCASE`)
 	if err != nil {
 		return nil, fmt.Errorf("list machines: %w", err)
 	}
@@ -84,7 +143,11 @@ func (s *Store) ListMachines(ctx context.Context) ([]Machine, error) {
 
 	var machines []Machine
 	for rows.Next() {
-		machine, err := scanMachine(rows)
+		var collection *MachineCollection
+		if withCollection {
+			collection = &MachineCollection{}
+		}
+		machine, err := scanMachine(rows, collection)
 		if err != nil {
 			return nil, err
 		}
@@ -110,7 +173,7 @@ func (s *Store) ListEnabledMachines(ctx context.Context) ([]Machine, error) {
 func (s *Store) GetMachine(ctx context.Context, id int64) (Machine, error) {
 	row := s.database.QueryRowContext(ctx,
 		"SELECT "+machineColumns+" FROM machines WHERE id = ?", id)
-	machine, err := scanMachine(row)
+	machine, err := scanMachine(row, nil)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Machine{}, ErrMachineNotFound
 	}
@@ -178,6 +241,7 @@ func (s *Store) CreateMachine(ctx context.Context, machine Machine) (Machine, er
 	if err := transaction.Commit(); err != nil {
 		return Machine{}, fmt.Errorf("create machine: %w", err)
 	}
+	s.machineChanged()
 	return machine, nil
 }
 
@@ -196,7 +260,7 @@ func (s *Store) UpdateMachine(ctx context.Context, machine Machine) error {
 	if err = requireOneRow(claim, ErrMachineNotFound); err != nil {
 		return err
 	}
-	existing, err := scanMachine(tx.QueryRowContext(ctx, "SELECT "+machineColumns+" FROM machines WHERE id = ?", machine.ID))
+	existing, err := scanMachine(tx.QueryRowContext(ctx, "SELECT "+machineColumns+" FROM machines WHERE id = ?", machine.ID), nil)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrMachineNotFound
 	}
@@ -225,7 +289,11 @@ func (s *Store) UpdateMachine(ctx context.Context, machine Machine) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.machineChanged()
+	return nil
 }
 
 func (s *Store) DeleteMachine(ctx context.Context, id int64) error {
@@ -233,7 +301,11 @@ func (s *Store) DeleteMachine(ctx context.Context, id int64) error {
 	if err != nil {
 		return fmt.Errorf("delete machine: %w", err)
 	}
-	return requireOneRow(result, ErrMachineNotFound)
+	if err := requireOneRow(result, ErrMachineNotFound); err != nil {
+		return err
+	}
+	s.machineChanged()
+	return nil
 }
 
 // RecordScrapeSuccess clears the failure streak and stamps both timestamps.
@@ -252,7 +324,11 @@ func (s *Store) RecordScrapeSuccess(ctx context.Context, id int64, at time.Time,
 	if err != nil {
 		return fmt.Errorf("record scrape success: %w", err)
 	}
-	return requireOneRow(result, ErrObsoleteScrape)
+	if err := requireOneRow(result, ErrObsoleteScrape); err != nil {
+		return err
+	}
+	s.registryRevision.Add(1)
+	return nil
 }
 
 // RecordScrapeFailure keeps last_ok_at untouched so the UI can say how long a
@@ -283,14 +359,18 @@ func (s *Store) RecordScrapeFailure(ctx context.Context, id int64, at time.Time,
 	if _, err = tx.ExecContext(ctx, `INSERT INTO scrape_coverage(machine_id,bucket,attempts) VALUES(?,?,1) ON CONFLICT(machine_id,bucket) DO UPDATE SET attempts=attempts+1`, id, at.Unix()/60*60); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.registryRevision.Add(1)
+	return nil
 }
 
 type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanMachine(scanner rowScanner) (Machine, error) {
+func scanMachine(scanner rowScanner, collection *MachineCollection) (Machine, error) {
 	var (
 		machine       Machine
 		createdAt     int64
@@ -298,12 +378,16 @@ func scanMachine(scanner rowScanner) (Machine, error) {
 		lastOKAt      sql.NullInt64
 		targetChanged sql.NullInt64
 	)
-	err := scanner.Scan(
+	dest := []any{
 		&machine.ID, &machine.Name, &machine.Host, &machine.Port, &machine.MetricsPath,
 		&machine.GroupLabel, &machine.Enabled, &createdAt, &lastScrapeAt, &lastOKAt,
 		&machine.ConsecutiveFailures, &machine.LastError, &machine.Colour, &machine.TargetGeneration, &targetChanged,
-	)
-	if err != nil {
+	}
+	if collection != nil {
+		machine.Collection = collection
+		dest = append(dest, &collection.Baseline, &collection.Sampled, &collection.UndatedIPs, &collection.MeasuredGrowth)
+	}
+	if err := scanner.Scan(dest...); err != nil {
 		return Machine{}, err
 	}
 	machine.CreatedAt = time.Unix(createdAt, 0).UTC()

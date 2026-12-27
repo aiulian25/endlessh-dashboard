@@ -227,3 +227,50 @@ func TestLegacyClientBaselinesUpgradeWithoutLifetimeReimport(t *testing.T) {
 		t.Fatalf("new machine policy = %s: %v", policy, e)
 	}
 }
+
+// endlessh-go only ever increments these counters, and removes them with
+// DeletePartialMatch on the ip label alone (metrics/metrics.go, every release
+// from 2024.0119.0; earlier releases never remove them). All of an address's
+// counters, on every port and under every geography, therefore vanish together
+// and can only return from zero. That is what makes adding them up before
+// taking the difference safe; this walks the whole life cycle in order.
+func TestGeographySplitCountersAcrossTheExporterLifeCycle(t *testing.T) {
+	db := newTestStore(t)
+	ctx := context.Background()
+	machine, err := db.CreateMachine(ctx, store.Machine{Name: "split", Host: "192.0.2.1", Port: 2112, MetricsPath: "/metrics", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newTestPoller(t, db)
+	const ip = "195.3.220.7"
+	line := func(country, geohash, location string, value int) string {
+		return fmt.Sprintf("endlessh_client_open_count{country=%q,geohash=%q,ip=%q,local_port=\"2222\",location=%q} %d\n", country, geohash, ip, location, value)
+	}
+	located := func(value int) string { return line("Poland", "u3qbz4z8d", "Poland, Mazovia, Warsaw", value) }
+	unknown := func(value int) string { return line("Unknown", "s000", "Unknown", value) }
+	start := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
+	steps := []struct {
+		name    string
+		payload string
+		want    int64
+	}{
+		{"both counters first seen", located(3) + unknown(1), 4},
+		{"one of them grows", located(5) + unknown(1), 6},
+		{"both grow", located(6) + unknown(3), 9},
+		{"the address is cleaned: every counter goes at once", "", 9},
+		{"it returns from zero under one geography", located(1), 10},
+		{"a failed lookup adds the second counter again", located(1) + unknown(2), 12},
+	}
+	for index, step := range steps {
+		snapshot, err := Parse(strings.NewReader(step.payload))
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if err = p.applySnapshot(ctx, machine, start.Add(time.Duration(index)*time.Minute), snapshot); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if got := readAttacker(t, db, machine.ID, ip).Connections; got != step.want {
+			t.Fatalf("%s: connections = %d, want %d", step.name, got, step.want)
+		}
+	}
+}

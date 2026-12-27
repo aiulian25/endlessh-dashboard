@@ -18,7 +18,7 @@ test('country chip and select submit the stable key rather than the display name
  const country={country:'Deutschland',country_code:'DE',country_key:'code:DE',count:2};
  const names=['api','qs','esc','icon','onRefresh','renderError','emptyState','fmtDuration','fmtNumber','fmtRelative','fmtDateTime','machinesParam','getWindow','currentMachines','ATTACKER_TRAPPED'];
  const app=new vm.SyntheticModule(names,function(){for(const name of names)this.setExport(name, name==='api'?async(path)=>{
- calls.push(path);return path.startsWith('/attackers/countries')?[country]:{rows:[],total:0,distinct_ips:0,page:1,per_page:50};
+ calls.push(path);return path.startsWith('/attackers/countries')?{data:[country],headers:new Headers()}:{rows:[],total:0,distinct_ips:0,page:1,per_page:50};
  }:name==='qs'?(v)=>'?'+new URLSearchParams(v):name==='currentMachines'?()=>[]:name==='getWindow'?()=> '24h':name==='renderError'?(_,error)=>{throw error;}:name==='ATTACKER_TRAPPED'?'trapped':(v)=>String(v??''));});
  await modules['./attackers.js'].link((name)=>name==='./app.js'?app:modules[name]);await modules['./attackers.js'].evaluate();
  class Element {

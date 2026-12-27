@@ -59,9 +59,11 @@ func TestEnricherBackfillsEveryMachinesCopy(t *testing.T) {
 
 	enricher.runOnce(ctx)
 
-	rows, err := dataStore.AttackersMissingLocation(ctx, 10)
+	// A different source generation and a far-future clock make every address
+	// that still lacks a field due again, whatever its retry state.
+	rows, err := dataStore.EnrichmentDue(ctx, "another generation", time.Now().Add(365*24*time.Hour), 10)
 	if err != nil {
-		t.Fatalf("AttackersMissingLocation: %v", err)
+		t.Fatalf("EnrichmentDue: %v", err)
 	}
 	if len(rows) != 0 {
 		t.Errorf("%d attackers still have no location, want none left", len(rows))
@@ -159,7 +161,7 @@ func TestCancelledEnrichmentStartsNoStages(t *testing.T) {
 	e := &Enricher{}
 	e.Run(ctx)
 	e.runOnce(ctx)
-	if _, ok := e.resolve(ctx, "8.8.8.8"); ok {
+	if location, _, _ := e.resolveAttempt(ctx, "8.8.8.8"); location != nil {
 		t.Fatal("resolved after cancellation")
 	}
 }

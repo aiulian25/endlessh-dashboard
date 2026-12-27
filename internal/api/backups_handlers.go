@@ -58,6 +58,42 @@ func (s *Server) handleDownloadBackup(writer http.ResponseWriter, request *http.
 	http.ServeFile(writer, request, path)
 }
 
+// handlePreviousBackup answers 204 when no restore has been confirmed yet, so
+// the usual state of an install is not reported as an error.
+func (s *Server) handlePreviousBackup(writer http.ResponseWriter, _ *http.Request) {
+	previous, found, err := s.backups.Previous()
+	if s.writeBackupError(writer, err) {
+		return
+	}
+	if !found {
+		writer.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(writer, http.StatusOK, backupResponse(previous))
+}
+
+func (s *Server) handleDownloadPreviousBackup(writer http.ResponseWriter, request *http.Request) {
+	path, err := s.backups.PreviousPath()
+	if s.writeBackupError(writer, err) {
+		return
+	}
+	writer.Header().Set("Content-Type", "application/octet-stream")
+	writer.Header().Set("Content-Disposition", `attachment; filename="`+filepath.Base(path)+`"`)
+	http.ServeFile(writer, request, path)
+}
+
+// handleRestorePreviousBackup undoes the last restore: it stages the database
+// that restore replaced and restarts, exactly as restoring a stored backup does.
+func (s *Server) handleRestorePreviousBackup(writer http.ResponseWriter, _ *http.Request) {
+	if err := s.backups.StagePreviousRestore(); s.writeBackupError(writer, err) {
+		return
+	}
+	s.requestRestart()
+	writeJSON(writer, http.StatusAccepted, messageResponse{
+		Message: "Undo staged. The dashboard is restarting and will come back with the database from before the last restore.",
+	})
+}
+
 func (s *Server) handleDeleteBackup(writer http.ResponseWriter, request *http.Request) {
 	if err := s.backups.Delete(request.PathValue("name")); s.writeBackupError(writer, err) {
 		return
@@ -115,7 +151,12 @@ func (s *Server) handleUploadBackup(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	if err := s.backups.StageRestoreFromReader(file); err != nil {
+	err = s.backups.StageRestoreFromReader(file)
+	if errors.Is(err, store.ErrRestoreAlreadyStaged) || errors.Is(err, store.ErrRestoreOutcomeUnknown) {
+		s.writeBackupError(writer, err)
+		return
+	}
+	if err != nil {
 		s.logger.Warn("rejected uploaded backup", "filename", filename, "error", err)
 		writeError(writer, http.StatusBadRequest, "that file was rejected: "+err.Error())
 		return
@@ -152,7 +193,15 @@ func (s *Server) writeBackupError(writer http.ResponseWriter, err error) bool {
 		writeError(writer, http.StatusConflict, err.Error())
 		return true
 	}
+	if errors.Is(err, store.ErrRestoreAlreadyStaged) {
+		writeError(writer, http.StatusConflict, "a restore is already staged; restart the dashboard to apply it before choosing another")
+		return true
+	}
 	s.logger.Error("backup operation", "error", err)
+	if errors.Is(err, store.ErrRestoreOutcomeUnknown) {
+		writeError(writer, http.StatusInternalServerError, "the restore could not be confirmed as staged or as cancelled; it may be applied at the next restart, so check the data directory for a .restore file before restarting")
+		return true
+	}
 	writeError(writer, http.StatusInternalServerError, "the backup operation failed")
 	return true
 }
