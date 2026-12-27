@@ -1,0 +1,137 @@
+BenchmarkClientSeriesCollection, pass 1. 4096 clients, two counters each. GOMAXPROCS=4, -test.benchtime=21x. CPU and peak RSS include process startup, fixture generation, calibration and warmup.
+version=before ports=1
+goos: linux
+goarch: amd64
+pkg: endlessh-dashboard/internal/scrape
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz
+BenchmarkClientSeriesCollection/ports=1-4         	      21	 629666101 ns/op	      8192 client-series	       619.3 p50-ms	       722.8 p95-ms	    856032 response-B	45134886 B/op	  926838 allocs/op
+PASS
+user=15.71s system=0.86s wall=15.41s peak_rss=39184KiB
+version=after ports=1
+goos: linux
+goarch: amd64
+pkg: endlessh-dashboard/internal/scrape
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz
+BenchmarkClientSeriesCollection/ports=1-4         	      21	 658079650 ns/op	      8192 client-series	       642.7 p50-ms	       742.9 p95-ms	    856032 response-B	45135311 B/op	  926841 allocs/op
+PASS
+user=16.20s system=0.93s wall=15.92s peak_rss=39032KiB
+version=after ports=16
+goos: linux
+goarch: amd64
+pkg: endlessh-dashboard/internal/scrape
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz
+BenchmarkClientSeriesCollection/ports=16-4         	      21	 672903523 ns/op	      8192 client-series	       654.6 p50-ms	       825.3 p95-ms	    862910 response-B	45456582 B/op	  941206 allocs/op
+PASS
+user=16.68s system=0.89s wall=16.33s peak_rss=38736KiB
+version=before ports=16
+goos: linux
+goarch: amd64
+pkg: endlessh-dashboard/internal/scrape
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz
+BenchmarkClientSeriesCollection/ports=16-4         	      21	 726098407 ns/op	      8192 client-series	       654.5 p50-ms	      1022 p95-ms	    862910 response-B	45459158 B/op	  941212 allocs/op
+PASS
+user=17.73s system=0.94s wall=17.38s peak_rss=39604KiB
+version=before ports=128
+goos: linux
+goarch: amd64
+pkg: endlessh-dashboard/internal/scrape
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz
+BenchmarkClientSeriesCollection/ports=128-4         	      21	 756087479 ns/op	      8192 client-series	       751.9 p50-ms	       807.6 p95-ms	    893266 response-B	46815796 B/op	  979603 allocs/op
+PASS
+user=18.92s system=1.02s wall=18.52s peak_rss=40496KiB
+version=after ports=128
+goos: linux
+goarch: amd64
+pkg: endlessh-dashboard/internal/scrape
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz
+BenchmarkClientSeriesCollection/ports=128-4         	      21	 853130398 ns/op	      8192 client-series	       794.6 p50-ms	      1048 p95-ms	    893266 response-B	46820161 B/op	  979607 allocs/op
+PASS
+user=20.73s system=1.15s wall=20.31s peak_rss=40828KiB
+
+BenchmarkClientSeriesCollection, pass 2 (reversed order per port count).
+version=after ports=1
+goos: linux
+goarch: amd64
+pkg: endlessh-dashboard/internal/scrape
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz
+BenchmarkClientSeriesCollection/ports=1-4         	      21	 772814851 ns/op	      8192 client-series	       754.2 p50-ms	       878.1 p95-ms	    856032 response-B	45135950 B/op	  926840 allocs/op
+PASS
+user=19.20s system=1.05s wall=18.79s peak_rss=39616KiB
+version=before ports=1
+goos: linux
+goarch: amd64
+pkg: endlessh-dashboard/internal/scrape
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz
+BenchmarkClientSeriesCollection/ports=1-4         	      21	 680975977 ns/op	      8192 client-series	       676.2 p50-ms	       755.2 p95-ms	    856032 response-B	45135262 B/op	  926840 allocs/op
+PASS
+user=17.16s system=0.91s wall=16.77s peak_rss=39492KiB
+version=before ports=16
+goos: linux
+goarch: amd64
+pkg: endlessh-dashboard/internal/scrape
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz
+BenchmarkClientSeriesCollection/ports=16-4         	      21	 746238429 ns/op	      8192 client-series	       716.6 p50-ms	       918.1 p95-ms	    862910 response-B	45458253 B/op	  941213 allocs/op
+PASS
+user=18.47s system=0.96s wall=18.07s peak_rss=40396KiB
+version=after ports=16
+goos: linux
+goarch: amd64
+pkg: endlessh-dashboard/internal/scrape
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz
+BenchmarkClientSeriesCollection/ports=16-4         	      21	 743673092 ns/op	      8192 client-series	       741.5 p50-ms	       843.7 p95-ms	    862910 response-B	45456546 B/op	  941208 allocs/op
+PASS
+user=18.26s system=0.99s wall=17.85s peak_rss=39344KiB
+version=after ports=128
+goos: linux
+goarch: amd64
+pkg: endlessh-dashboard/internal/scrape
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz
+BenchmarkClientSeriesCollection/ports=128-4         	      21	 748849920 ns/op	      8192 client-series	       729.1 p50-ms	       871.9 p95-ms	    893266 response-B	46819732 B/op	  979606 allocs/op
+PASS
+user=18.77s system=1.00s wall=18.33s peak_rss=39764KiB
+version=before ports=128
+goos: linux
+goarch: amd64
+pkg: endlessh-dashboard/internal/scrape
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz
+BenchmarkClientSeriesCollection/ports=128-4         	      21	 748912468 ns/op	      8192 client-series	       739.5 p50-ms	       841.6 p95-ms	    893266 response-B	46816714 B/op	  979604 allocs/op
+PASS
+user=18.60s system=0.99s wall=18.21s peak_rss=40320KiB
+
+BenchmarkPortCoverage, -benchtime=300ms -count=5. Grouping and coverage only, excluding parsing and database.
+goos: linux
+goarch: amd64
+pkg: endlessh-dashboard/internal/scrape
+cpu: Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz
+BenchmarkPortCoverage/ports=1/scan-4    	    2492	    144833 ns/op	    1432 B/op	      20 allocs/op
+BenchmarkPortCoverage/ports=1/scan-4    	    2588	    142136 ns/op	    1434 B/op	      20 allocs/op
+BenchmarkPortCoverage/ports=1/scan-4    	    2540	    141639 ns/op	    1432 B/op	      20 allocs/op
+BenchmarkPortCoverage/ports=1/scan-4    	    2648	    132573 ns/op	    1432 B/op	      20 allocs/op
+BenchmarkPortCoverage/ports=1/scan-4    	    2887	    128492 ns/op	    1432 B/op	      20 allocs/op
+BenchmarkPortCoverage/ports=1/group-4   	  135096	      2865 ns/op	    1432 B/op	      20 allocs/op
+BenchmarkPortCoverage/ports=1/group-4   	  133946	      3218 ns/op	    1432 B/op	      20 allocs/op
+BenchmarkPortCoverage/ports=1/group-4   	  113964	      3099 ns/op	    1432 B/op	      20 allocs/op
+BenchmarkPortCoverage/ports=1/group-4   	  105015	      3333 ns/op	    1432 B/op	      20 allocs/op
+BenchmarkPortCoverage/ports=1/group-4   	   95542	      3391 ns/op	    1432 B/op	      20 allocs/op
+BenchmarkPortCoverage/ports=16/scan-4   	     148	   2441850 ns/op	   24296 B/op	     310 allocs/op
+BenchmarkPortCoverage/ports=16/scan-4   	     166	   2298695 ns/op	   24296 B/op	     310 allocs/op
+BenchmarkPortCoverage/ports=16/scan-4   	     144	   2512686 ns/op	   24296 B/op	     310 allocs/op
+BenchmarkPortCoverage/ports=16/scan-4   	     152	   2861028 ns/op	   24296 B/op	     310 allocs/op
+BenchmarkPortCoverage/ports=16/scan-4   	      99	   3368200 ns/op	   24296 B/op	     310 allocs/op
+BenchmarkPortCoverage/ports=16/group-4  	    7874	     61517 ns/op	   24296 B/op	     310 allocs/op
+BenchmarkPortCoverage/ports=16/group-4  	    4460	     74510 ns/op	   24296 B/op	     310 allocs/op
+BenchmarkPortCoverage/ports=16/group-4  	    6409	     66108 ns/op	   24296 B/op	     310 allocs/op
+BenchmarkPortCoverage/ports=16/group-4  	    5523	     65787 ns/op	   24296 B/op	     310 allocs/op
+BenchmarkPortCoverage/ports=16/group-4  	    6319	     65484 ns/op	   24296 B/op	     310 allocs/op
+BenchmarkPortCoverage/ports=128/scan-4  	      12	  29182053 ns/op	  196552 B/op	    2444 allocs/op
+BenchmarkPortCoverage/ports=128/scan-4  	       8	  50459333 ns/op	  196552 B/op	    2444 allocs/op
+BenchmarkPortCoverage/ports=128/scan-4  	      13	  23256032 ns/op	  196552 B/op	    2444 allocs/op
+BenchmarkPortCoverage/ports=128/scan-4  	      16	  22975085 ns/op	  196552 B/op	    2444 allocs/op
+BenchmarkPortCoverage/ports=128/scan-4  	      15	  31967340 ns/op	  196552 B/op	    2444 allocs/op
+BenchmarkPortCoverage/ports=128/group-4 	     734	    420603 ns/op	  196552 B/op	    2444 allocs/op
+BenchmarkPortCoverage/ports=128/group-4 	     792	    411968 ns/op	  196552 B/op	    2444 allocs/op
+BenchmarkPortCoverage/ports=128/group-4 	     826	    386948 ns/op	  196552 B/op	    2444 allocs/op
+BenchmarkPortCoverage/ports=128/group-4 	     951	    424574 ns/op	  196552 B/op	    2444 allocs/op
+BenchmarkPortCoverage/ports=128/group-4 	     886	    452405 ns/op	  196552 B/op	    2444 allocs/op
+PASS
+ok  	endlessh-dashboard/internal/scrape	11.725s

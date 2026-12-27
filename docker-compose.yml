@@ -3,11 +3,10 @@
 #   1. curl -O https://raw.githubusercontent.com/aiulian25/endlessh-dashboard/main/.env.example
 #   2. mv .env.example .env   and set ADMIN_PASSWORD
 #   3. docker compose up -d
-#   4. open http://<this-host>:18222
+#   4. on the Docker host, open http://127.0.0.1:18222
 #
-# TLS: this service speaks plain HTTP and expects TLS to be terminated by a
-# reverse proxy in front of it. Do not publish port 18222 straight to the
-# internet.
+# For remote access, including on a LAN, use an HTTPS reverse proxy.
+# See "TLS and reverse proxies" in README.md for proxy and cookie settings.
 
 services:
   dashboard:
@@ -22,11 +21,9 @@ services:
     env_file: .env
 
     ports:
-      # Reachable from your LAN. The session cookie travels unencrypted over
-      # plain HTTP, so put a TLS-terminating proxy in front before this leaves
-      # your network — and bind to loopback if you do:
-      #   - "127.0.0.1:18222:18222"
-      - "18222:18222"
+      # Plain HTTP for local access or a proxy on the Docker host.
+      # Keep LISTEN_ADDR=:18222 inside the container.
+      - "127.0.0.1:18222:18222"
 
     # ---- Hardening ---------------------------------------------------------
     # The image runs as the distroless `nonroot` user (uid 65532) already, so
@@ -61,9 +58,10 @@ services:
       # - ./GeoLite2-City.mmdb:/geoip/GeoLite2-City.mmdb:ro
 
     tmpfs:
-      # SQLite spills temporary files while taking a backup, and a read-only
-      # root leaves it nowhere to put them. In memory, small, and mounted so it
-      # cannot be used to stage a binary.
+      # General scratch space, since the root filesystem is read-only. In
+      # memory, small, and mounted so it cannot be used to stage a binary.
+      # SQLite does not use it: its temporary files go to /data/sqlite-tmp,
+      # where large sorts are limited by the volume and not by this size.
       - /tmp:rw,noexec,nosuid,size=32m
 
     healthcheck:

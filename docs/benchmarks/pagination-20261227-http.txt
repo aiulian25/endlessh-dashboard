@@ -1,0 +1,292 @@
+=== RUN   TestPaginationProfile
+=== RUN   TestPaginationProfile/rows=10000
+    pagination_benchmark_test.go:34: rows=10000 go=go1.26.11 GOMAXPROCS=4 machines=1..10 window=90d per_page=50
+    pagination_benchmark_test.go:66: rows=10000 page=150 mode=discovery total_us=60844 decode_us=642 bytes=23231 selects=4 sql=[202.35µs 214.866µs 35.633431ms 22.922278ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=39676 decode_us=597 bytes=23203 selects=3 sql=[303.478µs 28.704897ms 9.011496ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=54548 decode_us=374 bytes=23309 selects=3 sql=[242.82µs 27.557665ms 25.76643ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=68306 decode_us=782 bytes=23309 selects=3 sql=[173.345µs 35.294607ms 31.19854ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=24614 decode_us=378 bytes=23309 selects=3 sql=[136.942µs 18.208535ms 5.247363ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=50084 decode_us=664 bytes=23309 selects=3 sql=[177.547µs 16.915ms 31.761152ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=34409 decode_us=376 bytes=23309 selects=3 sql=[128.422µs 17.005921ms 16.364964ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=22493 decode_us=372 bytes=23309 selects=3 sql=[117.954µs 16.773316ms 4.692289ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=22420 decode_us=384 bytes=23203 selects=3 sql=[147.109µs 16.408749ms 4.946267ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=33664 decode_us=369 bytes=23309 selects=3 sql=[126.652µs 17.314971ms 15.334617ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=22196 decode_us=414 bytes=23309 selects=3 sql=[98.721µs 16.608592ms 4.562024ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=24098 decode_us=673 bytes=23202 selects=3 sql=[86.984µs 17.368235ms 5.449009ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=42184 decode_us=332 bytes=23308 selects=3 sql=[146.954µs 16.486043ms 24.66292ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=21444 decode_us=356 bytes=23309 selects=3 sql=[117.292µs 15.925166ms 4.546466ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=38341 decode_us=358 bytes=23203 selects=3 sql=[169.891µs 31.973277ms 5.356253ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=51309 decode_us=370 bytes=23309 selects=3 sql=[166.755µs 18.679403ms 31.608127ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=33049 decode_us=534 bytes=23309 selects=3 sql=[123.293µs 16.623729ms 15.273147ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=28342 decode_us=337 bytes=23203 selects=3 sql=[126.458µs 22.579326ms 4.780749ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=40414 decode_us=422 bytes=23309 selects=3 sql=[132.178µs 16.487091ms 22.90015ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=35466 decode_us=350 bytes=23309 selects=3 sql=[120.399µs 16.898621ms 17.52391ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=22725 decode_us=351 bytes=23309 selects=3 sql=[128.355µs 17.271692ms 4.427227ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=41988 decode_us=348 bytes=23309 selects=3 sql=[106.094µs 16.432887ms 24.591933ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=34351 decode_us=343 bytes=23309 selects=3 sql=[137.279µs 16.347585ms 17.007265ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=23473 decode_us=415 bytes=23309 selects=3 sql=[167.664µs 17.727596ms 4.628437ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=28366 decode_us=372 bytes=23202 selects=3 sql=[137.022µs 21.143636ms 6.13503ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=37157 decode_us=363 bytes=23309 selects=3 sql=[121.517µs 19.901381ms 16.29548ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=24207 decode_us=384 bytes=23309 selects=3 sql=[109.939µs 18.365213ms 4.765486ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=26409 decode_us=408 bytes=23203 selects=3 sql=[203.406µs 19.846888ms 5.372954ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=45815 decode_us=368 bytes=23309 selects=3 sql=[115.561µs 17.614698ms 27.217408ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=19103 decode_us=316 bytes=23309 selects=3 sql=[121.276µs 14.245334ms 3.906122ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=33293 decode_us=525 bytes=23203 selects=3 sql=[133.985µs 23.912538ms 8.16413ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=50925 decode_us=376 bytes=23309 selects=3 sql=[154.643µs 20.284495ms 29.555784ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=52694 decode_us=599 bytes=23309 selects=3 sql=[205.594µs 25.51285ms 25.610082ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=26738 decode_us=408 bytes=23203 selects=3 sql=[239.737µs 20.324081ms 4.949717ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=39588 decode_us=543 bytes=23309 selects=3 sql=[113.893µs 16.539208ms 21.724841ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=35560 decode_us=304 bytes=23309 selects=3 sql=[194.852µs 17.558535ms 17.034161ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=20908 decode_us=359 bytes=23309 selects=3 sql=[91.263µs 15.341518ms 4.687321ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=46113 decode_us=378 bytes=23309 selects=3 sql=[121.162µs 17.75419ms 27.297193ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=36042 decode_us=367 bytes=23309 selects=3 sql=[137.67µs 17.652159ms 17.363176ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=21169 decode_us=389 bytes=23309 selects=3 sql=[129.245µs 15.549123ms 4.549966ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=23282 decode_us=366 bytes=23203 selects=3 sql=[143.057µs 17.179211ms 5.076975ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=28635 decode_us=441 bytes=23309 selects=3 sql=[118.169µs 14.32839ms 13.176392ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=23192 decode_us=333 bytes=23309 selects=3 sql=[229.082µs 17.12164ms 4.848076ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=21162 decode_us=385 bytes=23203 selects=3 sql=[125.351µs 15.578056ms 4.58477ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=43160 decode_us=333 bytes=23309 selects=3 sql=[125.593µs 17.975139ms 24.22455ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=22474 decode_us=415 bytes=23309 selects=3 sql=[111.7µs 17.00414ms 4.429722ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=25269 decode_us=691 bytes=23203 selects=3 sql=[132.973µs 18.594459ms 5.313628ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=45661 decode_us=667 bytes=23309 selects=3 sql=[121.507µs 17.724482ms 26.66402ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=36322 decode_us=686 bytes=23309 selects=3 sql=[117.605µs 17.335334ms 17.660334ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=23314 decode_us=365 bytes=23203 selects=3 sql=[142.179µs 17.086903ms 5.18422ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=42237 decode_us=409 bytes=23309 selects=3 sql=[117.32µs 16.367796ms 24.875842ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=34248 decode_us=353 bytes=23309 selects=3 sql=[116.694µs 16.816254ms 16.466017ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=21629 decode_us=328 bytes=23309 selects=3 sql=[120.663µs 16.359847ms 4.260063ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=41266 decode_us=330 bytes=23309 selects=3 sql=[118.016µs 16.484591ms 23.899905ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=32371 decode_us=356 bytes=23308 selects=3 sql=[104.337µs 16.143607ms 15.276303ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=20684 decode_us=331 bytes=23309 selects=3 sql=[115.999µs 15.703036ms 4.090957ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=23829 decode_us=365 bytes=23203 selects=3 sql=[81.383µs 17.696311ms 5.198918ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=35367 decode_us=698 bytes=23309 selects=3 sql=[143.563µs 16.670572ms 17.195338ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=25972 decode_us=337 bytes=23309 selects=3 sql=[170.557µs 20.786143ms 4.116398ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=20479 decode_us=331 bytes=23203 selects=3 sql=[109.032µs 14.927481ms 4.621951ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=43923 decode_us=400 bytes=23308 selects=3 sql=[134.295µs 15.633738ms 27.23103ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=23865 decode_us=338 bytes=23308 selects=3 sql=[148.42µs 18.536739ms 4.282395ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=28533 decode_us=307 bytes=23203 selects=3 sql=[189.722µs 23.066617ms 4.41676ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=53463 decode_us=374 bytes=23307 selects=3 sql=[92.413µs 25.091088ms 27.402528ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=43331 decode_us=303 bytes=23309 selects=3 sql=[160.797µs 25.454181ms 16.930409ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=22679 decode_us=375 bytes=23203 selects=3 sql=[138.685µs 16.314804ms 5.368235ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=57004 decode_us=339 bytes=23309 selects=3 sql=[173.116µs 21.071825ms 34.885654ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=34121 decode_us=454 bytes=23309 selects=3 sql=[157.473µs 20.294789ms 12.710018ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=19441 decode_us=364 bytes=23309 selects=3 sql=[119.867µs 14.651459ms 3.858725ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=49792 decode_us=509 bytes=23308 selects=3 sql=[87.066µs 16.581817ms 32.014508ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=33880 decode_us=605 bytes=23309 selects=3 sql=[164.217µs 15.440836ms 16.918015ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=23160 decode_us=380 bytes=23309 selects=3 sql=[195.369µs 18.29405ms 3.79593ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=22198 decode_us=403 bytes=23203 selects=3 sql=[75.954µs 17.034936ms 4.259913ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=30247 decode_us=336 bytes=23308 selects=3 sql=[91.599µs 14.871284ms 14.529414ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=24269 decode_us=316 bytes=23309 selects=3 sql=[112.07µs 17.394297ms 5.939097ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=20780 decode_us=295 bytes=23203 selects=3 sql=[102.862µs 15.794825ms 4.217743ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=42914 decode_us=368 bytes=23309 selects=3 sql=[108.869µs 15.39084ms 26.531297ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=seek total_us=25189 decode_us=380 bytes=23309 selects=3 sql=[127.456µs 19.752263ms 4.443058ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=1 mode=first total_us=27520 decode_us=393 bytes=23202 selects=3 sql=[164.83µs 19.80899ms 6.527826ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=forward total_us=57720 decode_us=326 bytes=23309 selects=3 sql=[114.798µs 25.038471ms 31.740511ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:83: rows=10000 page=151 mode=nearest total_us=33332 decode_us=352 bytes=23309 selects=3 sql=[129.639µs 15.017316ms 17.276543ms] wait=0s total_rows=9729 distinct=8784
+    pagination_benchmark_test.go:103: summary rows=10000 mode=first stage=complete n=20 p50_us=24098 p95_us=38341
+    pagination_benchmark_test.go:103: summary rows=10000 mode=first stage=count n=20 p50_us=17696 p95_us=28704
+    pagination_benchmark_test.go:103: summary rows=10000 mode=first stage=detail n=20 p50_us=5184 p95_us=8164
+    pagination_benchmark_test.go:103: summary rows=10000 mode=forward stage=complete n=20 p50_us=45661 p95_us=57004
+    pagination_benchmark_test.go:103: summary rows=10000 mode=forward stage=count n=20 p50_us=16915 p95_us=25091
+    pagination_benchmark_test.go:103: summary rows=10000 mode=forward stage=detail n=20 p50_us=26664 p95_us=32014
+    pagination_benchmark_test.go:103: summary rows=10000 mode=nearest stage=complete n=20 p50_us=34351 p95_us=52694
+    pagination_benchmark_test.go:103: summary rows=10000 mode=nearest stage=count n=20 p50_us=16898 p95_us=25512
+    pagination_benchmark_test.go:103: summary rows=10000 mode=nearest stage=detail n=20 p50_us=16918 p95_us=25610
+    pagination_benchmark_test.go:103: summary rows=10000 mode=seek stage=complete n=20 p50_us=22493 p95_us=25189
+    pagination_benchmark_test.go:103: summary rows=10000 mode=seek stage=count n=20 p50_us=17004 p95_us=19752
+    pagination_benchmark_test.go:103: summary rows=10000 mode=seek stage=detail n=20 p50_us=4443 p95_us=5247
+=== RUN   TestPaginationProfile/rows=100000
+    pagination_benchmark_test.go:34: rows=100000 go=go1.26.11 GOMAXPROCS=4 machines=1..10 window=90d per_page=50
+    pagination_benchmark_test.go:66: rows=100000 page=1500 mode=discovery total_us=527484 decode_us=319 bytes=23687 selects=4 sql=[96.136µs 115.99µs 261.179571ms 265.255079ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=352011 decode_us=544 bytes=22689 selects=3 sql=[138.316µs 290.697437ms 59.901075ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=735363 decode_us=786 bytes=23533 selects=3 sql=[273.853µs 288.910351ms 443.816886ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=579706 decode_us=491 bytes=23533 selects=3 sql=[310.45µs 296.191206ms 282.015313ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=362318 decode_us=337 bytes=23532 selects=3 sql=[205.894µs 308.470497ms 52.478293ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=765925 decode_us=862 bytes=23533 selects=3 sql=[161.46µs 284.78673ms 479.168498ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=420929 decode_us=349 bytes=23533 selects=3 sql=[275.241µs 228.757503ms 190.909109ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=194711 decode_us=374 bytes=23533 selects=3 sql=[230.703µs 165.857161ms 27.674491ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=194606 decode_us=308 bytes=22689 selects=3 sql=[159.823µs 158.926282ms 34.784392ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=377114 decode_us=360 bytes=23533 selects=3 sql=[155.826µs 194.241236ms 181.842125ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=200583 decode_us=317 bytes=23533 selects=3 sql=[145.33µs 169.728149ms 29.970147ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=199936 decode_us=436 bytes=22689 selects=3 sql=[132.279µs 162.393264ms 36.44937ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=423524 decode_us=345 bytes=23533 selects=3 sql=[153.095µs 157.760506ms 264.796728ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=198004 decode_us=298 bytes=23533 selects=3 sql=[134.15µs 167.314131ms 29.779322ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=257560 decode_us=404 bytes=22689 selects=3 sql=[136.333µs 210.372741ms 46.13061ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=535235 decode_us=332 bytes=23533 selects=3 sql=[147.956µs 186.453425ms 347.766792ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=341235 decode_us=377 bytes=23533 selects=3 sql=[148.921µs 163.218186ms 176.976425ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=244261 decode_us=360 bytes=22689 selects=3 sql=[165.866µs 200.650595ms 42.563384ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=476796 decode_us=322 bytes=23533 selects=3 sql=[178.476µs 185.927798ms 289.886359ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=338945 decode_us=349 bytes=23531 selects=3 sql=[137.851µs 175.321387ms 162.711063ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=196686 decode_us=377 bytes=23533 selects=3 sql=[143.952µs 166.96319ms 28.717673ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=421977 decode_us=277 bytes=23533 selects=3 sql=[207.961µs 166.845999ms 254.176154ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=372519 decode_us=318 bytes=23533 selects=3 sql=[148.611µs 179.051366ms 192.400029ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=221880 decode_us=267 bytes=23532 selects=3 sql=[151.345µs 192.033248ms 28.997302ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=195449 decode_us=280 bytes=22689 selects=3 sql=[121.607µs 160.390073ms 34.277618ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=318481 decode_us=418 bytes=23533 selects=3 sql=[133.22µs 161.915642ms 155.472903ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=192565 decode_us=335 bytes=23533 selects=3 sql=[133.701µs 163.2068ms 28.479153ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=195340 decode_us=285 bytes=22689 selects=3 sql=[128.211µs 162.15071ms 32.260317ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=402578 decode_us=311 bytes=23533 selects=3 sql=[182.871µs 163.097641ms 238.471782ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=183622 decode_us=274 bytes=23533 selects=3 sql=[142.858µs 154.707758ms 28.084522ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=190332 decode_us=312 bytes=22689 selects=3 sql=[120.555µs 156.1691ms 33.286747ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=516086 decode_us=343 bytes=23533 selects=3 sql=[155.731µs 199.424225ms 315.665755ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=390191 decode_us=392 bytes=23533 selects=3 sql=[136.381µs 179.328271ms 209.865775ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=246524 decode_us=358 bytes=22689 selects=3 sql=[197.857µs 203.312437ms 42.121993ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=422666 decode_us=358 bytes=23533 selects=3 sql=[160.203µs 159.340468ms 262.345005ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=325816 decode_us=343 bytes=23533 selects=3 sql=[168.917µs 164.784211ms 160.027382ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=227821 decode_us=380 bytes=23533 selects=3 sql=[181.075µs 193.529126ms 33.221136ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=520517 decode_us=541 bytes=23533 selects=3 sql=[184.021µs 187.05739ms 332.085873ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=447994 decode_us=406 bytes=23533 selects=3 sql=[169.319µs 237.85093ms 208.895521ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=255618 decode_us=347 bytes=23533 selects=3 sql=[261.305µs 223.693389ms 30.761984ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=254087 decode_us=376 bytes=22689 selects=3 sql=[144.916µs 209.157862ms 43.945423ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=312203 decode_us=272 bytes=23533 selects=3 sql=[178.596µs 158.622844ms 152.640565ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=214992 decode_us=293 bytes=23533 selects=3 sql=[122.196µs 186.758825ms 27.387496ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=192199 decode_us=374 bytes=22689 selects=3 sql=[154.724µs 156.504973ms 34.514527ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=432430 decode_us=291 bytes=23533 selects=3 sql=[152.298µs 164.494907ms 267.078828ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=193051 decode_us=330 bytes=23533 selects=3 sql=[123.301µs 161.35874ms 30.7976ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=218543 decode_us=372 bytes=22689 selects=3 sql=[184.574µs 173.891605ms 43.600871ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=506051 decode_us=352 bytes=23533 selects=3 sql=[186.381µs 196.36753ms 308.635183ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=389034 decode_us=330 bytes=23533 selects=3 sql=[151.693µs 187.538381ms 200.452592ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=220444 decode_us=661 bytes=22689 selects=3 sql=[150.76µs 175.532903ms 43.562836ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=525290 decode_us=347 bytes=23533 selects=3 sql=[264.274µs 199.256282ms 324.850552ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=412941 decode_us=389 bytes=23533 selects=3 sql=[146.545µs 195.109767ms 216.814281ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=227538 decode_us=335 bytes=23533 selects=3 sql=[189.009µs 193.048477ms 33.405066ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=508999 decode_us=300 bytes=23533 selects=3 sql=[143.49µs 188.892752ms 319.126844ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=388900 decode_us=356 bytes=23533 selects=3 sql=[141.413µs 203.889515ms 184.051385ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=234642 decode_us=372 bytes=23532 selects=3 sql=[129.328µs 196.373475ms 37.260502ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=239997 decode_us=350 bytes=22689 selects=3 sql=[152.019µs 197.590067ms 41.336198ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=406247 decode_us=484 bytes=23533 selects=3 sql=[222.848µs 206.914637ms 197.992278ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=694266 decode_us=419 bytes=23533 selects=3 sql=[211.185µs 651.070182ms 41.98931ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=218890 decode_us=326 bytes=22689 selects=3 sql=[166.697µs 180.138426ms 37.766872ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=455178 decode_us=587 bytes=23533 selects=3 sql=[144.888µs 177.978509ms 275.981539ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=212753 decode_us=362 bytes=23533 selects=3 sql=[142.688µs 178.12735ms 33.628432ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=254547 decode_us=384 bytes=22689 selects=3 sql=[157.458µs 209.46121ms 43.99715ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=528914 decode_us=633 bytes=23533 selects=3 sql=[154.497µs 200.784963ms 326.722795ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=392165 decode_us=388 bytes=23533 selects=3 sql=[168.029µs 194.329528ms 196.723705ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=243183 decode_us=362 bytes=22689 selects=3 sql=[179.619µs 201.301294ms 40.789434ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=506031 decode_us=411 bytes=23533 selects=3 sql=[239.861µs 199.120261ms 305.694473ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=404935 decode_us=375 bytes=23533 selects=3 sql=[267.946µs 199.885334ms 203.792683ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=218086 decode_us=326 bytes=23533 selects=3 sql=[251.471µs 185.995674ms 31.018567ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=498750 decode_us=363 bytes=23533 selects=3 sql=[166.326µs 180.225853ms 317.500485ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=440728 decode_us=376 bytes=23533 selects=3 sql=[154.653µs 210.980851ms 228.732992ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=230366 decode_us=312 bytes=23533 selects=3 sql=[177.405µs 197.762792ms 31.675422ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=247982 decode_us=369 bytes=22689 selects=3 sql=[125.433µs 189.460124ms 57.324605ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=484944 decode_us=377 bytes=23533 selects=3 sql=[230.749µs 208.04954ms 275.709617ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=241720 decode_us=330 bytes=23533 selects=3 sql=[196.749µs 206.605825ms 34.006549ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=298733 decode_us=343 bytes=22689 selects=3 sql=[177.83µs 239.328881ms 58.405509ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=583881 decode_us=466 bytes=23533 selects=3 sql=[171.357µs 236.046684ms 346.608295ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=seek total_us=227188 decode_us=341 bytes=23533 selects=3 sql=[187.161µs 191.622833ms 34.462628ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1 mode=first total_us=336606 decode_us=377 bytes=22689 selects=3 sql=[152.296µs 291.786571ms 43.810205ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=forward total_us=561367 decode_us=375 bytes=23533 selects=3 sql=[196.332µs 228.80892ms 331.39769ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:83: rows=100000 page=1501 mode=nearest total_us=418498 decode_us=365 bytes=23533 selects=3 sql=[166.912µs 211.310138ms 206.097719ms] wait=0s total_rows=97297 distinct=87838
+    pagination_benchmark_test.go:103: summary rows=100000 mode=first stage=complete n=20 p50_us=239997 p95_us=336606
+    pagination_benchmark_test.go:103: summary rows=100000 mode=first stage=count n=20 p50_us=189460 p95_us=290697
+    pagination_benchmark_test.go:103: summary rows=100000 mode=first stage=detail n=20 p50_us=42121 p95_us=58405
+    pagination_benchmark_test.go:103: summary rows=100000 mode=forward stage=complete n=20 p50_us=506051 p95_us=735363
+    pagination_benchmark_test.go:103: summary rows=100000 mode=forward stage=count n=20 p50_us=187057 p95_us=284786
+    pagination_benchmark_test.go:103: summary rows=100000 mode=forward stage=detail n=20 p50_us=315665 p95_us=443816
+    pagination_benchmark_test.go:103: summary rows=100000 mode=nearest stage=complete n=20 p50_us=390191 p95_us=484944
+    pagination_benchmark_test.go:103: summary rows=100000 mode=nearest stage=count n=20 p50_us=194329 p95_us=237850
+    pagination_benchmark_test.go:103: summary rows=100000 mode=nearest stage=detail n=20 p50_us=196723 p95_us=275709
+    pagination_benchmark_test.go:103: summary rows=100000 mode=seek stage=complete n=20 p50_us=218086 p95_us=362318
+    pagination_benchmark_test.go:103: summary rows=100000 mode=seek stage=count n=20 p50_us=186758 p95_us=308470
+    pagination_benchmark_test.go:103: summary rows=100000 mode=seek stage=detail n=20 p50_us=30797 p95_us=41989
+=== RUN   TestPaginationProfile/rows=1000000
+    pagination_benchmark_test.go:34: rows=1000000 go=go1.26.11 GOMAXPROCS=4 machines=1..10 window=90d per_page=50
+    pagination_benchmark_test.go:66: rows=1000000 page=15000 mode=discovery total_us=5141507 decode_us=645 bytes=23744 selects=4 sql=[143.917µs 159.506µs 2.315198673s 2.824732585s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=2826360 decode_us=353 bytes=22739 selects=3 sql=[154.237µs 2.411121938s 414.132327ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=6651499 decode_us=350 bytes=23740 selects=3 sql=[151.289µs 2.412406805s 4.238026913s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=5200006 decode_us=522 bytes=23740 selects=3 sql=[198.731µs 2.282353601s 2.916253979s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=3006695 decode_us=417 bytes=23740 selects=3 sql=[298.963µs 2.626210167s 379.143332ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=7168161 decode_us=354 bytes=23740 selects=3 sql=[156.703µs 2.673061523s 4.4940563s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=5473349 decode_us=401 bytes=23740 selects=3 sql=[145.889µs 2.503144375s 2.969118197s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=2758511 decode_us=394 bytes=23740 selects=4 sql=[196.952µs 167.791µs 2.392447478s 364.695445ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=3108142 decode_us=390 bytes=22739 selects=3 sql=[185.481µs 2.654815514s 452.155015ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=5800456 decode_us=414 bytes=23739 selects=3 sql=[167.072µs 2.675040948s 3.124300746s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=2813746 decode_us=413 bytes=23740 selects=3 sql=[154.475µs 2.411847462s 400.759286ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=3081990 decode_us=662 bytes=22739 selects=3 sql=[210.639µs 2.622673072s 457.895425ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=6800652 decode_us=370 bytes=23740 selects=3 sql=[172.741µs 2.256742452s 4.542787948s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=2670940 decode_us=384 bytes=23740 selects=3 sql=[156.603µs 2.297488377s 372.384773ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=2592519 decode_us=360 bytes=22739 selects=3 sql=[163.813µs 2.173891155s 417.526328ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=7332908 decode_us=430 bytes=23740 selects=3 sql=[176.434µs 2.242091032s 5.089591579s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=6097698 decode_us=384 bytes=23740 selects=4 sql=[185.602µs 188.637µs 3.054299771s 3.041988313s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=3076986 decode_us=410 bytes=22739 selects=3 sql=[259.656µs 2.599595322s 476.095948ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=6451105 decode_us=418 bytes=23740 selects=3 sql=[277.108µs 2.309055408s 4.140748688s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=4725368 decode_us=552 bytes=23740 selects=3 sql=[153.387µs 2.138340998s 2.585791409s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=2527322 decode_us=367 bytes=23740 selects=3 sql=[132.973µs 2.171215283s 355.056203ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=8403931 decode_us=577 bytes=23740 selects=3 sql=[158.967µs 2.385268957s 6.017237744s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=6308041 decode_us=431 bytes=23740 selects=4 sql=[213.754µs 219.016µs 3.008832563s 3.297577132s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=3060221 decode_us=428 bytes=23740 selects=3 sql=[263.375µs 2.642019668s 416.87502ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=3465323 decode_us=482 bytes=22739 selects=3 sql=[290.62µs 2.886796465s 577.008699ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=6064272 decode_us=693 bytes=23740 selects=3 sql=[244.973µs 2.715726981s 3.346878877s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=3296415 decode_us=417 bytes=23740 selects=3 sql=[188.903µs 2.838404045s 456.655154ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=2880566 decode_us=373 bytes=22739 selects=3 sql=[164.081µs 2.427033062s 452.424909ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=6874864 decode_us=353 bytes=23740 selects=3 sql=[179.818µs 2.349095942s 4.524674085s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=3224253 decode_us=639 bytes=23740 selects=4 sql=[162.318µs 150.08µs 2.799736287s 422.993383ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=3699918 decode_us=484 bytes=22739 selects=3 sql=[232.271µs 3.035458371s 662.90764ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=10352167 decode_us=908 bytes=23740 selects=3 sql=[260.932µs 3.440787417s 6.909083108s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=7051012 decode_us=534 bytes=23739 selects=3 sql=[253.54µs 2.993841699s 4.055318203s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=4188062 decode_us=517 bytes=22739 selects=3 sql=[313.049µs 3.507566459s 678.878689ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=9021991 decode_us=659 bytes=23740 selects=3 sql=[312.079µs 3.250073506s 5.770162625s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=7230034 decode_us=459 bytes=23740 selects=4 sql=[282.513µs 255.162µs 3.33727146s 3.890950706s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=3197413 decode_us=431 bytes=23740 selects=3 sql=[248.181µs 2.793392207s 402.689522ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=8164561 decode_us=418 bytes=23739 selects=3 sql=[265.623µs 2.841052449s 5.32221235s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=6752840 decode_us=673 bytes=23740 selects=3 sql=[202.642µs 3.045405512s 3.705964881s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=3580289 decode_us=778 bytes=23740 selects=3 sql=[197.5µs 3.174096291s 404.436465ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=3348755 decode_us=386 bytes=22739 selects=3 sql=[294.637µs 2.825168897s 522.205841ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=6246813 decode_us=749 bytes=23740 selects=4 sql=[166.802µs 159.535µs 2.858597995s 3.386365074s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=3165143 decode_us=660 bytes=23739 selects=3 sql=[338.09µs 2.725487344s 437.663236ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=2614380 decode_us=406 bytes=22739 selects=3 sql=[302.289µs 2.187423893s 425.497729ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=6473748 decode_us=317 bytes=23740 selects=3 sql=[146.672µs 2.123043433s 4.349674835s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=2588517 decode_us=586 bytes=23740 selects=3 sql=[131.44µs 2.211680346s 375.548902ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=2889185 decode_us=405 bytes=22739 selects=3 sql=[151.558µs 2.445230659s 442.571083ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=7258500 decode_us=818 bytes=23740 selects=3 sql=[238.594µs 2.43678486s 4.819924182s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=5059270 decode_us=283 bytes=23740 selects=4 sql=[233.384µs 205.318µs 2.191536319s 2.86649169s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=2989608 decode_us=529 bytes=22739 selects=3 sql=[150.384µs 2.610488654s 377.882495ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=6339540 decode_us=395 bytes=23740 selects=3 sql=[271.104µs 2.129801133s 4.208391511s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=4868876 decode_us=603 bytes=23740 selects=3 sql=[160.277µs 2.343677409s 2.52374503s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=2415765 decode_us=388 bytes=23740 selects=3 sql=[168.05µs 2.055490214s 359.169677ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=6152877 decode_us=348 bytes=23740 selects=3 sql=[181.831µs 2.042221797s 4.109503933s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=4430262 decode_us=379 bytes=23740 selects=3 sql=[216.446µs 2.118035096s 2.311091s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=3084135 decode_us=322 bytes=23740 selects=4 sql=[141.853µs 131.862µs 2.79572102s 287.300354ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=2297737 decode_us=312 bytes=22739 selects=3 sql=[133.084µs 1.94276661s 354.013393ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=4311053 decode_us=343 bytes=23740 selects=3 sql=[130.029µs 2.100160398s 2.209936996s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=2258879 decode_us=274 bytes=23740 selects=3 sql=[141.577µs 1.97060353s 287.312253ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=2417832 decode_us=385 bytes=22739 selects=3 sql=[163.046µs 2.031204463s 385.529466ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=6187673 decode_us=522 bytes=23740 selects=3 sql=[186.357µs 2.198502697s 3.987577383s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=2775795 decode_us=438 bytes=23739 selects=3 sql=[208.416µs 2.362167567s 412.329542ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=2496050 decode_us=403 bytes=22739 selects=3 sql=[175.847µs 2.07335307s 421.595866ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=6070602 decode_us=338 bytes=23740 selects=3 sql=[157.786µs 1.947993821s 4.121609675s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=5802825 decode_us=764 bytes=23740 selects=4 sql=[142.317µs 152.793µs 1.986327074s 3.81464543s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=3068054 decode_us=330 bytes=22739 selects=3 sql=[321.584µs 2.640111962s 426.531825ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=6413942 decode_us=381 bytes=23740 selects=3 sql=[171.513µs 2.205518309s 4.207223865s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=4546844 decode_us=350 bytes=23740 selects=3 sql=[264.666µs 2.16735872s 2.378248045s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=2466970 decode_us=385 bytes=23740 selects=3 sql=[156.296µs 2.107281064s 358.628692ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=5953090 decode_us=311 bytes=23740 selects=3 sql=[156.36µs 2.077286176s 3.874561728s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=5775476 decode_us=543 bytes=23738 selects=3 sql=[173.509µs 2.560648775s 3.213409064s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=4602905 decode_us=423 bytes=23740 selects=4 sql=[338.829µs 299.099µs 4.141117697s 460.006395ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=4437072 decode_us=839 bytes=22739 selects=3 sql=[226.973µs 3.453198002s 978.919225ms] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=11767345 decode_us=798 bytes=23740 selects=3 sql=[613.997µs 4.546870154s 7.217663948s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=7285513 decode_us=1748 bytes=23740 selects=3 sql=[381.629µs 5.881026538s 1.400893532s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=7373458 decode_us=809 bytes=22739 selects=3 sql=[277.058µs 6.216867939s 1.154135716s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=19235884 decode_us=2586 bytes=23739 selects=4 sql=[339.515µs 290.947µs 6.553110367s 12.677099651s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=seek total_us=8456677 decode_us=811 bytes=23740 selects=3 sql=[316.904µs 7.115642341s 1.336423635s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=1 mode=first total_us=7821228 decode_us=680 bytes=22739 selects=3 sql=[264.103µs 6.522005303s 1.297033891s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=forward total_us=16189514 decode_us=978 bytes=23740 selects=4 sql=[480.292µs 453.676µs 5.432736165s 10.753173213s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:83: rows=1000000 page=15001 mode=nearest total_us=12127444 decode_us=811 bytes=23740 selects=3 sql=[475.987µs 5.443510427s 6.680989801s] wait=0s total_rows=972972 distinct=878378
+    pagination_benchmark_test.go:103: summary rows=1000000 mode=first stage=complete n=20 p50_us=3068054 p95_us=7373458
+    pagination_benchmark_test.go:103: summary rows=1000000 mode=first stage=count n=20 p50_us=2610488 p95_us=6216867
+    pagination_benchmark_test.go:103: summary rows=1000000 mode=first stage=detail n=20 p50_us=452155 p95_us=1154135
+    pagination_benchmark_test.go:103: summary rows=1000000 mode=forward stage=complete n=20 p50_us=6800652 p95_us=16189514
+    pagination_benchmark_test.go:103: summary rows=1000000 mode=forward stage=count n=20 p50_us=2309055 p95_us=5432736
+    pagination_benchmark_test.go:103: summary rows=1000000 mode=forward stage=detail n=20 p50_us=4494056 p95_us=10753173
+    pagination_benchmark_test.go:103: summary rows=1000000 mode=nearest stage=complete n=20 p50_us=5800456 p95_us=11767345
+    pagination_benchmark_test.go:103: summary rows=1000000 mode=nearest stage=count n=20 p50_us=2560648 p95_us=4546870
+    pagination_benchmark_test.go:103: summary rows=1000000 mode=nearest stage=detail n=20 p50_us=3124300 p95_us=6680989
+    pagination_benchmark_test.go:103: summary rows=1000000 mode=seek stage=complete n=20 p50_us=3006695 p95_us=7285513
+    pagination_benchmark_test.go:103: summary rows=1000000 mode=seek stage=count n=20 p50_us=2626210 p95_us=5881026
+    pagination_benchmark_test.go:103: summary rows=1000000 mode=seek stage=detail n=20 p50_us=400759 p95_us=1336423
+--- PASS: TestPaginationProfile (537.24s)
+    --- PASS: TestPaginationProfile/rows=10000 (3.55s)
+    --- PASS: TestPaginationProfile/rows=100000 (32.53s)
+    --- PASS: TestPaginationProfile/rows=1000000 (501.15s)
+PASS
+ok  	endlessh-dashboard/internal/api	537.248s

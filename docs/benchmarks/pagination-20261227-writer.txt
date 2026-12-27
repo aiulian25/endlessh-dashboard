@@ -1,0 +1,32 @@
+before
+=== RUN   TestPaginationWriterProfile
+    pagination_writer_test.go:99: rows=100000 page=1501 viewers=2 writes=[64.337793ms 29.389055ms 17.782745ms 20.408604ms 23.996788ms 23.615934ms 23.622431ms 20.978533ms 20.851641ms 17.996235ms 11.239273ms 10.464472ms 20.720095ms 21.021307ms 18.899457ms 17.890383ms 16.847515ms 17.619057ms 16.870252ms 17.724406ms 18.612471ms 23.657296ms 24.033628ms 18.331351ms 22.302336ms 22.673343ms 39.17738ms 23.814789ms 15.800208ms 14.608891ms 16.330782ms 15.233973ms 45.480463ms 40.217779ms 24.226728ms 26.196879ms 24.53163ms 27.309862ms 24.011552ms 23.720963ms] pool_wait=0s
+    pagination_writer_test.go:101: write100 n=40 p50_us=20978 p95_us=40217
+    pagination_writer_test.go:53: complete reads=[[691.121007ms 645.569897ms] [681.474031ms 645.393478ms]]
+--- PASS: TestPaginationWriterProfile (5.22s)
+PASS
+ok  	endlessh-dashboard/internal/api	5.240s
+after
+=== RUN   TestPaginationWriterProfile
+    pagination_writer_test.go:99: rows=100000 page=1501 viewers=2 writes=[65.233771ms 38.949438ms 14.992009ms 21.197174ms 22.350764ms 24.575792ms 23.704118ms 18.979314ms 25.252453ms 14.991467ms 15.533332ms 15.444633ms 17.494636ms 20.979298ms 15.156259ms 16.277085ms 22.22992ms 19.228222ms 17.332608ms 12.43719ms 16.988032ms 18.688884ms 13.4035ms 12.057903ms 14.82018ms 33.892243ms 32.838401ms 29.008926ms 21.516073ms 27.718119ms 23.589806ms 21.904391ms 20.787224ms 16.887107ms 12.957595ms 12.824267ms 13.250699ms 11.925872ms 11.70894ms 13.883536ms] pool_wait=0s
+    pagination_writer_test.go:101: write100 n=40 p50_us=17494 p95_us=33892
+    pagination_writer_test.go:53: complete reads=[[501.936247ms 436.536047ms] [526.626204ms 439.705361ms]]
+--- PASS: TestPaginationWriterProfile (4.79s)
+PASS
+ok  	endlessh-dashboard/internal/api	4.799s
+after
+=== RUN   TestPaginationWriterProfile
+    pagination_writer_test.go:99: rows=100000 page=1501 viewers=2 writes=[61.46184ms 29.259014ms 20.019754ms 19.310489ms 26.355742ms 24.270979ms 27.03879ms 23.047768ms 22.424439ms 16.646197ms 11.877115ms 12.319997ms 13.787076ms 16.109636ms 14.768356ms 16.490271ms 14.784134ms 12.395063ms 14.918502ms 14.407365ms 14.885357ms 16.659102ms 17.388846ms 14.152553ms 14.63674ms 13.349714ms 49.606546ms 42.79879ms 14.735848ms 25.175867ms 26.059551ms 26.093547ms 21.680793ms 21.642585ms 19.989482ms 12.070795ms 10.784326ms 11.707555ms 16.160967ms 16.861308ms] pool_wait=0s
+    pagination_writer_test.go:101: write100 n=40 p50_us=16646 p95_us=42798
+    pagination_writer_test.go:53: complete reads=[[509.257562ms 430.465019ms] [499.858636ms 434.38598ms]]
+--- PASS: TestPaginationWriterProfile (4.79s)
+PASS
+ok  	endlessh-dashboard/internal/api	4.806s
+before
+=== RUN   TestPaginationWriterProfile
+    pagination_writer_test.go:99: rows=100000 page=1501 viewers=2 writes=[66.362846ms 22.96053ms 20.894013ms 25.170355ms 23.096243ms 30.764825ms 25.211481ms 25.51137ms 25.218978ms 19.120096ms 16.960592ms 16.842351ms 28.194075ms 27.132411ms 26.472047ms 21.943073ms 21.894951ms 24.013398ms 21.218788ms 21.26529ms 21.022539ms 25.483652ms 28.509376ms 22.479134ms 28.125915ms 31.518489ms 24.635624ms 26.620116ms 24.248872ms 20.677472ms 21.330754ms 18.082674ms 17.021267ms 47.352269ms 53.263307ms 31.050796ms 23.285ms 25.166379ms 28.813452ms 29.415063ms] pool_wait=0s
+    pagination_writer_test.go:101: write100 n=40 p50_us=24635 p95_us=47352
+    pagination_writer_test.go:53: complete reads=[[824.849741ms 728.86059ms] [815.743339ms 719.208621ms]]
+--- PASS: TestPaginationWriterProfile (5.60s)
+PASS
+ok  	endlessh-dashboard/internal/api	5.610s

@@ -67,9 +67,8 @@ services:
     stop_grace_period: 20s
     env_file: .env
     ports:
-      # Reachable from your LAN. Bind to 127.0.0.1 instead if a reverse proxy
-      # is in front of it: "127.0.0.1:18222:18222"
-      - "18222:18222"
+      # Plain HTTP on the Docker host. Use HTTPS for remote access.
+      - "127.0.0.1:18222:18222"
     read_only: true
     cap_drop:
       - ALL
@@ -110,12 +109,13 @@ DATA_DIR=/data
 # How often each registered tarpit is polled, and how long history is kept.
 SCRAPE_INTERVAL=15s
 SCRAPE_TIMEOUT=5s
-RETENTION_DAYS=90
+RETENTION_DAYS=365
 
 # Session cookie Secure flag: auto | on | off. auto sets it whenever the request
 # arrived over TLS directly, or through a peer in TRUSTED_PROXY_CIDRS that
 # overwrites X-Forwarded-Proto with a single https value.
 SECURE_COOKIES=auto
+TRUSTED_PROXY_CIDRS=
 
 # Log out and ask for the password again this long after signing in.
 SESSION_LIFETIME=12h
@@ -144,10 +144,9 @@ docker compose up -d
 curl -fsS http://127.0.0.1:18222/healthz   # -> ok
 ```
 
-Then open `http://<the-host's-IP>:18222` from any machine on your network — the compose above
-publishes the port on every interface, so this works from your laptop or phone with no extra
-configuration. See [Reaching it from another machine](#reaching-it-from-another-machine) if it does
-not.
+On the Docker host, open `http://127.0.0.1:18222`. From another machine, even on your LAN,
+[set up HTTPS](#reaching-it-from-another-machine) **before the first login**. The dashboard
+itself serves plain HTTP, so a direct network connection would expose passwords and cookies.
 
 Log in with `ADMIN_USERNAME` / `ADMIN_PASSWORD`. The first login forces a password change; the seed
 password stops working immediately afterwards, so you can leave it in `.env` or remove it — either
@@ -179,70 +178,49 @@ behavior is unchanged. Successful login clears its
 history; cancellation, internal errors and a busy hashing queue release the reservation
 without adding a failed attempt. Password hashing remains limited to two concurrent operations.
 
-To upgrade later:
+**Upgrading an existing installation?** Pulling an image leaves your local port mappings in
+place. If you use a LAN address today, set up the HTTPS proxy before switching. Replace the
+old mapping with `"127.0.0.1:18222:18222"` for a host proxy or remove it for a container proxy
+as described below. Remove extra port mappings from any override files. Run these commands
+in the same Compose project to apply the change and reuse the existing data volume.
 
 ```bash
 docker compose pull && docker compose up -d
 ```
 
-Your database is in the named volume, so it survives the upgrade untouched.
-
 ## Reaching it from another machine
 
-**It is reachable from your LAN out of the box.** The compose above publishes `18222:18222`, which
-binds every interface on the host, and the container listens on `:18222`, which is every interface
-inside it. Nothing extra is needed — find the host's address and open it:
+Use an [HTTPS reverse proxy](#tls-and-reverse-proxies) for remote access. Choose the upstream
+based on where your proxy runs.
 
-```bash
-hostname -I | awk '{print $1}'
-```
+- **On the Docker host**, point the proxy at `127.0.0.1:18222`. Compose and `make docker-run`
+  publish only on that address. Keep `LISTEN_ADDR=:18222` inside the container so Docker can
+  reach it. Local processes can also reach the published port.
+- **In another container on the same host**, remove the dashboard's entire `ports:` section.
+  Connect the proxy and dashboard to a dedicated Docker network and use `dashboard:18222`.
+  Any container on that network can reach the HTTP listener. Keep untrusted containers off
+  all dashboard networks and preserve outbound access to your metrics endpoints.
 
-If `http://<that-address>:18222` does not answer, it is one of three things, in the order they are
-worth checking:
+**Verify the deployment before signing in remotely.**
 
-**1. The host firewall.** The most common cause by far, and the port is unusual enough that no
-firewall knows about it. On ufw:
-
-```bash
-sudo ufw allow 18222/tcp
-```
-
-**2. `LISTEN_ADDR` was narrowed.** `LISTEN_ADDR=:18222` means "every interface inside the
-container", which is what you want. Setting it to `127.0.0.1:18222` makes the app listen on the
-container's own loopback only, and the published port then reaches nothing — connections are
-refused from the LAN even though `docker ps` looks perfectly healthy. Leave it as `:18222` and
-control exposure with the `ports:` line instead, which is what it is for.
-
-**3. The port was bound to loopback.** `- "127.0.0.1:18222:18222"` publishes only to the host
-itself. That is the right setting when a reverse proxy on the same machine is the only thing that
-should reach it — and the wrong one if you want to open the dashboard from your laptop.
+1. Review all published ports in `docker compose ps dashboard`. For a host proxy, the only
+   mapping should be `127.0.0.1:18222->18222/tcp`. For a container proxy, verify that the
+   dashboard has no published ports.
+2. Check host and network firewall rules, Docker forwarding and direct routes, including IPv6.
+   From an authorised remote client, confirm that TCP port 18222 is unreachable on the host
+   and any routable container addresses. Docker can [bypass ufw filtering](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
+   [Docker Engine versions before 28.0.0](https://docs.docker.com/engine/network/port-publishing/)
+   can also expose localhost ports to other machines on the same network segment.
+3. Open the proxy's HTTPS URL with a valid certificate. Check that plain HTTP is refused
+   or redirected at the proxy without forwarding requests to the dashboard. Always start
+   login over HTTPS. After signing in, confirm the session cookie has the `Secure` flag
+   in the browser's developer tools.
 
 ### If the page loads but signing in does nothing
 
-This one is worth knowing about, because nothing on screen explains it. `SECURE_COOKIES=on` marks
-the session cookie `Secure`, and **every browser silently discards a `Secure` cookie that arrives
-over plain `http://`** on anything other than `localhost`. The page loads, the password is correct,
-the login request returns 200 — and you land back on the login screen with no error, because the
-cookie was thrown away before it was ever stored.
-
-Over a LAN address on plain HTTP, use the default:
-
-```ini
-SECURE_COOKIES=auto
-```
-
-`auto` sets the flag for direct TLS, or when the immediate peer is in `TRUSTED_PROXY_CIDRS`
-and sends one `X-Forwarded-Proto: https` value. It leaves it off otherwise. A TLS-terminating proxy
-must be configured as trusted and overwrite this header; see
-[TLS and reverse proxies](#tls-and-reverse-proxies). Use `SECURE_COOKIES=on` if you want Secure
-cookies forced for an exclusively HTTPS deployment.
-
-### A word about what LAN access means
-
-Plain HTTP on a LAN means the session cookie crosses your network unencrypted. On a home network
-you control, that is a normal trade-off. It stops being one the moment the dashboard is reachable
-from beyond it — put TLS in front before that happens, and see
-[TLS and reverse proxies](#tls-and-reverse-proxies).
+Check that you used the HTTPS URL and that the browser accepted the session cookie. For
+`SECURE_COOKIES=auto`, check the proxy's address and forwarded scheme as described below.
+Keep `Secure` enabled for remote use.
 
 ## Supported platforms
 
@@ -292,27 +270,23 @@ measurements; no new loaded/peak or compressed-image result is implied by this g
 
 ## TLS and reverse proxies
 
-**The dashboard speaks plain HTTP and expects TLS to be terminated in front of it.** Publish it
-through Caddy, nginx, Traefik, or your existing ingress; bind the container port to `127.0.0.1` (as
-above) so nothing reaches it except the proxy.
+The dashboard serves HTTP. Terminate TLS at a reverse proxy and keep the upstream connection
+on the host or an isolated Docker network. For HTTPS-only access, set `SECURE_COOKIES=on`
+in `.env`. This forces the cookie flag but does not encrypt traffic or enable TLS.
 
 Session cookies are always issued with `HttpOnly` and `SameSite=Strict`. The `Secure` flag follows
 `SECURE_COOKIES`, which defaults to `auto`: the flag is set when the request arrived over TLS —
 directly, or when the immediate socket peer is in `TRUSTED_PROXY_CIDRS` and supplies one
 `X-Forwarded-Proto: https` value. Untrusted forwarded headers do not affect cookies or HSTS.
-A plain-HTTP trial still works with no trusted proxy configured.
+Local loopback access works with the defaults. Reserve `SECURE_COOKIES=off` for local testing.
 
-If you want the flag set unconditionally, use `SECURE_COOKIES=on`; browsers will then refuse to
-store the cookie over plain `http://` on a non-localhost origin, which is a deliberate way to make
-sure nobody quietly runs it without TLS. `SECURE_COOKIES=off` forces it off and should stay a
-local-testing setting only.
-
-**Upgrade note:** auto mode now requires explicit proxy trust for forwarded HTTPS. If you previously
-relied on an unconfigured proxy, set `TRUSTED_PROXY_CIDRS` to the proxy's immediate peer address as
-seen by the dashboard (IPv4 or IPv6 CIDR). For containers this may be the proxy/container network
-address rather than the browser or host-loopback address. Trust only controlled proxy addresses.
-For a deployment exclusively behind TLS, `SECURE_COOKIES=on` also forces Secure cookies, but does
-not configure forwarded-client trust for login throttling.
+**Proxy trust.** Leave `TRUSTED_PROXY_CIDRS` empty unless you can identify the immediate proxy
+peer as seen by the dashboard. A host proxy may appear as the Docker bridge gateway. If other
+untrusted clients can arrive from that address, leave it untrusted and use `SECURE_COOKIES=on`
+for HTTPS. Clients behind an untrusted proxy share a login throttle. To enable per-client
+throttling and automatic HTTPS detection, trust only the verified proxy IP (`/32` for IPv4 or
+`/128` for IPv6) and ensure it supplies the actual client address in the last `X-Forwarded-For`
+entry. Avoid trusting an entire shared subnet.
 
 The immediate trusted proxy must **overwrite** `X-Forwarded-Proto` with exactly one `http` or
 `https` value reflecting the external connection. Case and surrounding whitespace are normalized;
@@ -329,7 +303,9 @@ No SPA path-rewrite fallback is needed for hash navigation. Hosting below a URL 
 been validated and is not a supported contract here; API requests use `/api/` independently of the
 page path, while the index loads its assets relative to the document.
 
-Caddy is the shortest correct example:
+For example, run Caddy on the Docker host with your own hostname. This uses Caddy's
+[automatic HTTPS](https://caddyserver.com/docs/automatic-https) and
+[default forwarded headers](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults).
 
 ```caddyfile
 tarpit.example.com {
@@ -357,20 +333,20 @@ The actual defaults and validation rules are listed below.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `LISTEN_ADDR` | `:18222` | Address the HTTP server binds to. Keep the host part empty — `:18222` listens on every interface *inside the container*, which is what lets the published port reach it. Narrowing it to `127.0.0.1:18222` makes the container unreachable from anywhere, including your LAN. Control exposure with the compose `ports:` line instead. |
+| `LISTEN_ADDR` | `:18222` | HTTP listener. Keep `:18222` inside Docker and restrict the host binding with Compose `ports:`. When running the binary directly on the host, use `127.0.0.1:18222` for local access. |
 | `LOG_LEVEL` | `info` | How much reaches the container log: `debug`, `info`, `warn` or `error`. `debug` adds one line per HTTP request — method, path, status and duration — which is what to reach for when a reverse proxy or a CSRF header is misbehaving. Only the path is logged, never the query string. Noticeable on a busy dashboard, so turn it on to look at something and off again. |
 | `DATA_DIR` | `/data` | Directory for `endlessh.db` and `backups/`. The only path the app writes to. |
 | `ADMIN_USERNAME` | `admin` | Seed admin account, created on first start only — changing it later does nothing, since it is read only while the account is being created. At most 64 **bytes** (not characters, so accented or non-Latin names reach the limit sooner); longer is refused at startup. Empty or blank falls back to `admin`. |
 | `ADMIN_PASSWORD` | *(required on first start)* | Seed password. Must be changed at first login; ignored once a user row exists. |
 | `SECURE_COOKIES` | `auto` | `auto` marks the session cookie `Secure` for direct TLS or one `X-Forwarded-Proto: https` value from a peer in `TRUSTED_PROXY_CIDRS`. `on` forces it, `off` disables it for local plain-HTTP testing only. |
-| `TRUSTED_PROXY_CIDRS` | *(empty)* | Comma-separated CIDRs of reverse proxies trusted for client addresses and the forwarded HTTPS scheme. Empty means the address a request arrives from **is** the client, which is correct when the dashboard is reached directly. Behind a proxy every request arrives from one address, so without this the login throttle counts them all as a single client and five wrong passwords from anybody locks the account for everybody. Set it to the proxy's own address only — anything listed here is trusted to name the client and, in auto cookie mode, assert HTTPS. The proxy must overwrite `X-Forwarded-Proto` with one scheme value. |
+| `TRUSTED_PROXY_CIDRS` | *(empty)* | Comma-separated proxy CIDRs trusted for the client address and HTTPS scheme. Leave empty for direct connections. See [TLS and reverse proxies](#tls-and-reverse-proxies) before trusting a peer. |
 | `SESSION_LIFETIME` | `12h` | How long a sign-in stays valid before you are logged out and asked for the password again. The clock starts at sign-in and does not slide with activity. Go duration string with no day unit — write `168h`, not `7d`. Minimum `1m`, maximum `720h`. |
 | `SCRAPE_INTERVAL` | `15s` | Nominal start interval per enabled target. Worker pressure and backoff can delay starts. Go duration string. |
 | `SCRAPE_TIMEOUT` | `5s` | Total per-scrape timeout (2s connect). Redirects are never followed. |
 | `SCRAPE_CONCURRENCY` | `4` | Maximum simultaneous metric fetch/parse/persist jobs, including Test connection. Integer `1`–`32`; queued targets hold metadata, not response bodies. A smaller cap can delay starts; inspect last-success age and coverage. |
 | `SCRAPE_BLOCK_PRIVATE` | `false` | When `true`, refuse RFC1918 / ULA / shared-address (`100.64.0.0/10`, e.g. Tailscale) / benchmarking (`198.18.0.0/15`) scrape targets as well (see Security posture). |
 | `SCRAPE_ALLOWLIST_CIDRS` | *(empty)* | Comma-separated CIDRs exempt from the blocked-range checks, e.g. `127.0.0.1/32` to allow a tarpit on the same host. |
-| `RETENTION_DAYS` | `90` | History older than this is pruned nightly. |
+| `RETENTION_DAYS` | `365` | Days of history to keep, from `1` to `36500`. A value outside that range stops the dashboard at startup. Older history is pruned at startup and then once a day. |
 | `GEOIP_MMDB_PATH` | *(empty)* | Path to a mounted GeoLite2 `.mmdb`. Unset means local GeoIP is off entirely. |
 | `GEOIP_ONLINE` | `false` | Look unplaced attackers up with an online provider. `true` sends attacker IP addresses to the configured provider; the default is ip-api.com over plain HTTP. Off unless you set it. |
 | `GEOIP_ONLINE_RATE_PER_MINUTE` | `40` | Cap on lookups per minute. ip-api.com's free tier allows 45 per source address; 45 is the maximum accepted here, 1 the minimum. |
@@ -378,17 +354,22 @@ The actual defaults and validation rules are listed below.
 | `BACKUP_KEEP_LAST` | `7` | How many backup files to retain; older ones are deleted after each new backup. |
 | `BACKUP_DAILY` | `false` | Take an automatic backup once every 24 hours. |
 
-The effective values are visible in the UI under **Settings** (read-only), so you can check what a
-running container actually loaded without shell access — the runtime image has no shell.
+**Settings** shows what the running container actually loaded (read-only), so you can check it
+without shell access; the runtime image has no shell. It lists the scrape interval, timeout
+and concurrency, session lifetime, retention, backup settings, private-range blocking, the
+version and the geography sources. It does not show `LISTEN_ADDR`, `LOG_LEVEL`, `DATA_DIR`,
+`SECURE_COOKIES`, `TRUSTED_PROXY_CIDRS` or `SCRAPE_ALLOWLIST_CIDRS`; check those in the
+environment you start the container with.
 
 ### Retention
 
-The default is **90 days**. Every night the app prunes per-minute rollups and attacker
-aggregates, then reclaims freed pages with `PRAGMA incremental_vacuum`. Change the window
-by setting the variable and restarting:
+The default is **365 days**, enough for a full year of history. At startup and then once
+a day the app prunes per-minute rollups and attacker aggregates, then reclaims freed pages
+with `PRAGMA incremental_vacuum`. Change the window by setting the variable and restarting,
+for example to keep less and save disk space:
 
 ```ini
-RETENTION_DAYS=365
+RETENTION_DAYS=90
 ```
 
 Attacker expiry uses **last measured activity**: a positive counter change between known
@@ -396,10 +377,16 @@ samples, dated at the dashboard's sample time. This is not an exact session time
 Unchanged exporter labels update **last observed**, but do not extend activity retention.
 First lifetime imports have unknown activity dates and expire from their first dashboard
 observation if no measured growth follows. Lifetime machine totals survive retention.
-Lowering the window prunes excess history on the next nightly run, not immediately.
+Lowering the window prunes the excess history at that restart, so take a backup first.
+Raising it cannot bring back history that was already pruned.
 
 The Attackers range defaults to measured activity. Choose **Range: exporter observation**
 to inspect retained rows whose labels are still exposed, including undated lifetime imports.
+Selecting **Status: activity time unknown** switches the range to exporter observation
+because these rows have no measured activity date. Links that combine unknown activity
+with a measured or omitted range basis open on the first page of observations.
+Change the status to make measured activity available again. The range stays on
+exporter observation until you switch it back.
 Row totals remain cumulative, even when the list is window-filtered; an asterisk marks
 undated imported history. The API retains `first_seen` and `last_seen` as observation
 fields and adds `last_observed_at`, nullable `last_measured_activity_at`,
@@ -423,7 +410,7 @@ potentially undated. Take a backup before upgrading. Rolling back requires a pre
 backup and a compatible older binary; no down-migration is provided.
 
 To stop collecting data while keeping a machine's recorded history, edit the machine and turn off
-**Enabled**. Disabling stops scheduled scrapes; its existing history remains subject to retention.
+**Scrape this machine**. Disabling stops scheduled scrapes; its existing history remains subject to retention.
 **Delete machine** removes that machine and its stored totals, per-minute rollups, attacker rows
 and counter baselines. Deletion cannot be undone directly. To preserve history, disable the machine
 instead.
@@ -442,8 +429,9 @@ labels alone the country is shown in the location column instead.
 
 ![The attackers page: a filterable table of every address, with country chips, cumulative connection time and counts, and sampled activity status](docs/screenshots/attackers.png)
 
-Machines are registered here, and tested before they are added — the **Test connection** button
-proves the tarpit answers on that host and port so you never save a dead target.
+Register a machine here. **Test connection** checks the endpoint once without saving history.
+After saving, follow [collection progress](#following-collection-progress) to see what the
+dashboard has actually recorded.
 
 ![The machines page: registered tarpits with host, metrics path, group, health status and how many attackers each is holding](docs/screenshots/machines.png)
 
@@ -515,6 +503,10 @@ Two notes that matter more than they look:
   stores deltas with counter-reset detection, and the SQLite database, not the live scrape, is the
   source of truth for totals and for first/last-seen timestamps. An attacker that vanishes from the
   tarpit's metrics stays in your history.
+- **Lifetime opens and closes are stored but not displayed.** Each machine's all-time count of
+  connections opened and closed is kept in the database and included in backups, but no page
+  shows it. Opens appear for the selected time range, and closes appear per port on a machine's
+  detail page. Only time wasted and bytes sent are shown as lifetime figures.
 
 ## Where attacker geography comes from
 
@@ -650,11 +642,74 @@ known-country summaries, but remain in the attacker list (and on the map if coor
 Shared IPs count once within each identity across selected machines; cumulative connections sum
 all selected machine/IP rows. A conflicting IP can belong to multiple country groups.
 
-`/api/attackers/countries`, `/api/geo/countries` and `/api/geo/points` include `country_key`;
-attacker country summaries also include `country_code`. Use `country_key` to select the entire
-group in `/api/attackers`; it takes precedence over the retained legacy `country` name/code filter.
-Summary limits still apply (300 country groups, 500 map bubbles). This query-time change adds no
-migration or stored-label rewrite; normal backup/rollback compatibility is unchanged.
+`/api/attackers/countries`, `/api/geo/countries`, `/api/geo/points`, attacker rows and the
+Overview `latest_attacker` include `country_key`. An empty key means the country is unknown.
+Attacker country summaries also include `country_code`. Use `country_key` to select the entire
+group in `/api/attackers`. It takes precedence over the retained legacy `country` name/code filter.
+Each country or map bubble must have a connection total between 0 and 9,223,372,036,854,775,807
+(signed 64-bit maximum). Map bubbles also require a finite, nonnegative total for connection time.
+If a total falls outside these bounds, the query omits that whole group before ranking the
+remaining results and applying the limits of 300 countries and 500 map bubbles. The country
+breakdown and attacker country filters share the same totals. A time overflow affects only the map.
+Other groups and the underlying attacker rows remain available. Narrowing the selection can
+bring a total back into range.
+These checks run on reads and require no migration or changes to backups.
+
+### Reading geography coverage
+
+Overview counts addresses whose last measured counter growth falls in the selected
+time range on the selected machines. **Country known** uses the same country identity
+as the country chart. **Coordinates known** requires both latitude and longitude.
+A country alone cannot place an IP on the map, and a point can lack a country.
+
+Each line shows how many distinct IPs and how many machine/IP rows have that field
+and how many lack it. For example, if two machines report the same IP and only one
+has coordinates, the IP counts as located, while just one of the two rows has
+coordinates. An IP reported in multiple places still counts once across the selection.
+Coverage includes rows before grouping, display limits and exclusions for overflowing
+totals. When charts are empty, check the coverage counts and collection health.
+
+`GET /api/overview` returns `geography.country_ips` and `geography.coordinate_ips`
+out of `unique_attackers`. The corresponding `country_rows` and `coordinate_rows`
+use `geography.rows` as the denominator. All five geography fields come from the
+same query as the distinct IP total. Undated imports are excluded until growth is measured.
+
+`GET /api/geo/points` still returns an array. Its `X-Geo-Places-Truncated` header is
+`true` only when more than 500 eligible places remain after grouping by rounded
+coordinates and country identity. The map then shows the top 500 by retained
+cumulative connections. Exactly 500 places returns `false`. Map locations are
+approximate. Country totals and map points are independent reads of the same scope.
+
+### Geography read times and refreshes
+
+Overview shows the UTC read time of the displayed country chart and map. Attackers
+shows it for the country filters. A **cached** result reuses an earlier read.
+A **shared** result waited for another viewer's query. Empty panels keep checking
+on the normal refresh schedule, so new coordinates can bring the map back.
+If a refresh fails or map keyboard focus delays an update, the time stays with
+the data still on screen. This time is separate from the last successful scrape
+and the end of the selected range.
+
+`/api/geo/points`, `/api/geo/countries` and `/api/attackers/countries` return
+`X-Geo-Read-At` (query start in UTC) and `X-Geo-Cache` (`miss`, `hit`, `shared`
+or `bypass`). JSON and range headers are unchanged. Each request still checks
+the session. The server shares country totals across the two country views only
+for matching machine IDs, effective minute bounds and time basis. Map points
+are separate. Selection and identity reads also share the machine registry.
+The full sidebar and activity queries still run independently.
+
+Reuse expires 30 seconds after a read starts, even for a busy panel. A relevant
+scrape, location update, history prune or machine edit invalidates affected reads
+after commit. Machine order and scrape status refresh the registry independently.
+Restarting after a restore starts with an empty cache. A query already underway
+can return its earlier snapshot. Network delays and failed or paused refreshes
+can also leave older data visible.
+
+The process retains up to 64 entries and 4 MiB of accounted keys and row data.
+It tracks up to 16 distinct queries in progress for sharing. Oversized results
+are served without retaining them. A scope key over 16 KiB or a new query beyond
+the sharing limit goes straight to SQLite. These limits exclude active requests,
+SQLite memory and Go runtime overhead.
 
 ### Backfill retries and upgrades
 
@@ -685,7 +740,7 @@ and attacker history, and starts a new collection generation. Its old raw baseli
 the replacement endpoint's first readings establish baselines without importing its lifetime
 counters. Its client-series policy becomes `baseline_only`, including later unseen ports/families.
 Subsequent observed growth is added to the preserved history. Machine detail shows the latest
-endpoint-change timestamp and explains that counters were rebaselined; this is a configuration
+endpoint-change timestamp and explains how new readings establish a baseline. This is a configuration
 boundary, not an exact exporter restart time or session event.
 
 Delayed results from an earlier generation cannot change metrics, health or the new target's retry
@@ -707,8 +762,11 @@ IPv4-mapped IPv6 (for example, `::ffff:192.0.2.1`) becomes IPv4 (`192.0.2.1`). W
 missing/empty IPs, scoped addresses such as `fe80::1%eth0`, hostnames, ports and invalid text
 reject the whole scrape without advancing history or baselines. Private/LAN addresses remain
 valid attacker identities. Normalization happens before grouping by metric/IP/local port.
-Full-address searches and enrichment updates accept equivalent valid spellings; partial search
-prefixes still match stored canonical text. IPs are address identities, not unique people.
+Full-address searches and enrichment updates accept equivalent valid spellings. In
+`GET /api/attackers`, `q=192.0.2.1` is a prefix and can also match `192.0.2.10`. Use
+`ip=192.0.2.1` for an exact match across the selected machines. The API rejects empty,
+invalid or repeated `ip` values and combinations with a nonempty `q` with HTTP 400.
+IPs identify addresses. Several people can share an address.
 
 The [upstream metric definitions](https://github.com/shizunge/endlessh-go/blob/main/metrics/metrics.go)
 use per-client counters with IP and local-port labels, with geography on the opens family.
@@ -752,6 +810,17 @@ binary; do not edit migration markers or copy archived counters blindly into liv
 
 ## Selected time ranges
 
+Overview, Attackers and machine detail share the same controls above the results.
+Choose **24h**, **7d**, **30d** or **90d**. A **Moving** range advances on refresh
+and when someone opens the link. **Freeze range** pins the current preset's cutoff
+in the URL as `as_of` and shows both UTC boundaries. Changing the preset while frozen
+keeps the same end time. **Use moving range** resumes advancing the window.
+
+**Refresh now** reloads dashboard data using the existing refresh cycle. It does
+not trigger an exporter scrape. The controls show when automatic refresh pauses.
+Freezing fixes only the time boundaries. Panels read independently, and late writes,
+current machine health and cumulative totals can still change.
+
 Windowed API requests use one half-open UTC interval: **start included, end excluded**.
 Both requested bounds round **forward** to minute boundaries. For example, a start of
 `12:01:30Z` becomes `12:02:00Z`; an end of `13:01:30Z` becomes `13:02:00Z`. This selects
@@ -759,7 +828,7 @@ stored minute-start rows consistently and does not interpolate sub-minute events
 exact-minute end excludes that minute. Equal effective bounds produce zero window sums
 and no chart points. The ongoing minute can be included and may still change.
 
-`window=24h|7d|30d|90d` retains its existing defaults and display bucket sizes. Related
+`window=24h|7d|30d|90d` uses source buckets of 5 minutes, 1 hour, 6 hours and 1 day respectively. Related
 requests can reuse `as_of=<RFC3339 timestamp>` with the window, or specify both `from` and
 `to` directly (RFC3339, offsets accepted). Do not mix an explicit pair with `as_of`.
 Malformed, reversed, pre-1970 or longer-than-90-day ranges return HTTP 400; empty ranges
@@ -772,9 +841,9 @@ The overview and machine detail share one cutoff across their related requests; 
 pagination/filters retain the cutoff until refresh, when table and country chips refresh
 together. Chart bins aggregate **only** selected minute rows, even when the first/last
 hour/day display bin is clipped. Each point's `t` and `to` describe its included interval;
-`partial` marks clipped display bins. Chart labels, keyboard tooltips and screen-reader
-intervals use UTC, including across local daylight-saving transitions. Visible connections, time and byte window deltas come from the same plotted response;
-server summary time/byte deltas use the same bounded rollup rows.
+`partial` marks clipped display bins. Chart labels, selected values and screen-reader
+intervals use UTC, including across local daylight-saving transitions. Overview and machine
+detail use the recorded subtotals calculated before the chart combines buckets.
 
 A shared cutoff fixes boundaries, not database snapshots. Delayed scrapes or writes to the
 current minute can change data between HTTP requests. Lifetime totals, current health/
@@ -784,23 +853,101 @@ latest measured activity (or explicit observation basis), without reconstructing
 per-IP events overwritten by later samples. Numeric zero fields remain compatible; observation coverage distinguishes missing data in the chart.
 These range rules do not rewrite stored history; earlier releases' edge totals can differ.
 
+### Chart resolution and machine selection
+
+The chart measures its width on each request, including the next refresh after a resize.
+Up to 16 selected machines appear individually. Larger selections show one combined series
+for **all** selected machines. Expand **View a machine**, choose a member and use **Open
+machine** to inspect it with the same window and any frozen cutoff.
+
+`GET /api/timeseries?window=24h&chart_width=640` requests the chart for a 640 CSS pixel
+plot. Supply one integer from 1 to 8192. The server combines consecutive source buckets
+starting with the first one intersecting the range, targeting at most one bucket per two
+pixels with a minimum of one for a nonempty range. All charts are limited to **2,048 points
+in total** and **1 MiB of JSON**. Read `bucket_seconds` for the resulting width and each
+point's bounds for the actual interval, including partial edges.
+
+With `chart_width`, the response adds `source_bucket_seconds`, `machine_count`, `grouped`,
+the selected `port` when applicable and a `headline` with the fields described below.
+The combined series uses `machine_id: 0` as a display label. Use `headline.machine_ids`
+for its members. Observed seconds sum across machines, as do attempts and successes.
+A combined bucket is complete only if every contributing source bucket is complete.
+All-unknown history stays unknown. Mixed gaps remain incomplete and recovery markers
+retain the earliest and latest bounds. Comparisons use the original per-machine coverage
+and recorded opens. A port without observations still has null chart values.
+
+Without `chart_width`, the original response shape remains available for up to 16 machines.
+The point limit can still widen buckets. A larger selection returns HTTP 422 so existing
+clients never mistake a combined total for an individual machine. Request a smaller
+selection or opt into grouping with `chart_width`. A response exceeding the byte limit
+also returns 422. Narrow the chart or reduce the selection and retry.
+
+### Compact dashboard reads
+
+Overview requests `GET /api/overview?compact=1&headline=1` alongside the chart. This skips the
+retained and first-observed IP counts (`attackers_trapped`, `attackers_trapped_delta`)
+and the separate rollup sums (`time_wasted_delta_seconds`, `bytes_sent_delta`).
+The optional `headline` object adds `machine_ids`, `opens`, `trapped_seconds`, `bytes_sent`,
+`incomplete`, `uncertain` and `comparable`. The server sums the same clipped buckets
+in chart order and checks coverage for each selected machine. This costs two grouped
+reads per bounded batch of machines and lets the cards display while chart data loads. A scrape between reads can
+change a current bucket. The summary still supplies lifetime time and bytes, health,
+recent activity, latest IP and geography. Using `compact=1` alone keeps the original
+compact response. The UI falls back to the chart for window readings if the headline
+is missing or its bounds or machines disagree with the requested scope.
+
+The top five request uses `GET /api/attackers?counts=0` to skip `total` and
+`distinct_ips`. The ranking, filters, pagination and row fields stay the same.
+For this unfiltered measured-activity list, the matching summary already counts
+machine/IP rows in `geography.rows` and distinct IPs in `unique_attackers`.
+Rows and **View all** remain usable while counts load. If the summary fails or
+the counts conflict with the visible rows, the list leaves the counts out.
+Filtered lists should request their own counts. Omit the optional flags for the original
+full responses, including explicit zero counts.
+
 ## Reading activity and cumulative totals
+
+On Overview, machine detail and Attackers, choose **Most recent measured activity**
+to bring newly active IPs to the top even when their totals are small. The default
+is **Cumulative connection time**. Both rankings apply before pagination. **View all**
+keeps the ranking and range. A repeat observation with unchanged counters leaves the
+activity date unchanged. With the exporter observation filter, unknown dates sort
+last in the recent ranking. Per-IP history contains cumulative totals and the latest
+measured growth date. Earlier per-IP window counts are unavailable.
+
+On Overview and machine detail, **opens/min** divides recorded opens by elapsed
+minutes across the whole selection. **Compare previous period** loads the immediately
+preceding interval of equal length for the same machines and chart port. It reports
+the change in opens and flags a zero baseline. A rate requires continuous coverage
+for every selected machine. A comparison requires it in both periods. Missing
+observations, counter resets or uncertain timing can leave only recorded subtotals.
+The current minute often lacks full coverage. Use **Freeze range** and refresh after
+the next observations to check again. Changing the chart port leaves IP rows on all ports.
+
+On narrow screens, each IP row shows the machine, last measured activity and status.
+Open **Details** for cumulative totals, available location and ISP information, and
+UTC timestamps. On Attackers, use the sort field and direction button above the rows.
+Wider screens keep the full table and sortable column headings.
+
+Tap or click a chart to keep a bucket's interval, coverage and recorded values below
+the plot. Use **Previous** and **Next** or the arrow keys to step through buckets.
+**Home** and **End** jump to the first and last buckets. **Clear**, **Escape** or
+leaving the chart ends inspection and lets pending chart updates appear. The accessible
+table includes every bucket. Open **How to read this chart** for timing and coverage details.
 
 **Recently active IPs** means distinct IP addresses with positive measured counter growth
 within twice the configured scrape interval. It estimates sampled activity, not simultaneous
 sessions or people. One IP can represent several clients or appear on several machines;
 per-machine counts therefore need not sum to the fleet distinct-IP count. **No recent measured
 activity** does not establish a disconnect. First lifetime imports have **Activity time unknown**.
-**Settings → Docs** (`#/settings/docs`) explains these terms in the UI, so the Overview,
-Machines and Attackers pages carry no explanatory notes. The sidebar shows each machine's last
-successful scrape and a machine's page shows its actual threshold; failed/disabled machines can
-retain old readings, so consult that context before interpreting an activity badge.
+**Settings → Docs** (`#/settings/docs`) explains these terms. Check collection health on
+Overview before interpreting a quiet period. Failed or disabled machines can retain old readings.
 
 The Attackers population reports both matching machine/IP rows and distinct IPs across the
 entire filtered result, before pagination. Its range selects rows by latest measured growth or
 exporter observation; row connection counts and connection time remain **retained cumulative**
-values, including undated imports marked `*`. Map bubbles, country shares and top rows use
-cumulative connection counts among rows selected by the range, not per-IP window events.
+values, including undated imports marked `*`. Map bubbles and country shares use
+cumulative connection counts among rows selected by the range.
 Window cards and charts use sampled counter deltas. Connection time sums **connection-seconds**
 across concurrent connections and may exceed elapsed wall-clock time. Displayed absolute
 timestamps and half-open range boundaries use **UTC**.
@@ -812,6 +959,19 @@ machines expose `activity_threshold_seconds`. Attacker lists add `distinct_ips` 
 existing row `total`, plus effective `from`/`to` bounds. Label/population fields do not transform stored counter values; coverage storage is described below.
 
 ## Observation coverage and collector health
+
+Overview counts a selected machine as **reporting recently** when it is enabled, its latest
+scrape succeeded and that success is between zero and two configured scrape intervals old
+at the server's check, inclusive. This uses the same duration as the IP activity threshold
+but requires no traffic. Expand **Selected machines** to see each name and state. Counts
+can overlap, for example when a machine's first attempt fails. If the machine list is
+unavailable or disagrees with the summary, the reporting count is unavailable.
+
+**Oldest success** compares the oldest last success among selected enabled machines with
+the server's check time. Machines without a success are counted separately. **Dashboard
+updated** uses the browser's last successful summary refresh. A failed summary keeps
+that timestamp and the previous readings. Chart errors appear on the chart. Leaving a focused field allows
+automatic updates to resume on the next scheduled tick. Searches still work while paused.
 
 Chart zeroes alone do not establish quiet traffic. Timeseries points retain all existing
 numeric fields and add `coverage` (`complete`, `incomplete`, `unknown`), `observed_seconds`,
@@ -825,11 +985,12 @@ between samples. First samples, missing families/ports, failures/backoff, long s
 interval/endpoint changes cannot establish full coverage. Historical coverage is unknown.
 
 Neutral chart shading marks any selected machine's incomplete/unknown coverage or uncertain
-recovery timing. Tooltips and accessible tables identify each machine's coverage; an unknown
+recovery timing. Tooltips and accessible tables identify coverage for each displayed series. An unknown
 zero is shown as an unknown observation with a recorded subtotal of zero. Known values remain
-visible. Sidebar sparklines also shade incomplete buckets. Window cards describe recorded
-subtotals rather than guaranteeing all events were collected. Current edge buckets can be
-incomplete until a later observation brackets them.
+visible. Sidebar sparklines also shade incomplete buckets. Overview flags incomplete coverage
+and uncertain recovery timing beside recorded subtotals. With incomplete coverage, a dash
+and “0 recorded” for connections opened means some activity may be missing. Current edge
+buckets can be incomplete until a later observation brackets them.
 
 Recovered growth remains in its collection-minute bucket to preserve existing deltas and
 range selection. Its uncertainty timestamps enclose the earliest relevant retained baseline
@@ -899,11 +1060,16 @@ provide exact session start/end times or unique-person counts.
 
 ## Per-port traffic and sampled time
 
-Machine details include an **All ports** selector beside the chart range and a **Ports** table
-below the statistics. Selecting a port filters the chart and its recorded connection-open,
-connection-time and byte subtotals without changing the machine or time range. The URL preserves
-`#/machines/ID?port=22`. IP/activity rows remain explicitly **all ports**; aggregate port counters
-cannot establish per-IP sessions or unique people.
+Machine details include an **All ports** selector beside the chart title. Selecting a port
+updates the chart and its recorded connection opens, sampled connection time and bytes sent
+from one timeseries request. The URL preserves the choice as `#/machines/ID?window=24h&port=22`.
+Machine health, the **Recorded traffic (all ports)** table and cumulative IP rows stay in
+place and cover all ports. Aggregate port counters cannot establish per-IP sessions or unique people.
+
+The chart, traffic table and IP rows load independently. **Retry** refreshes just the affected
+panel. Retries and port changes reuse the current time cutoff until the next full refresh or
+range change. While a new selection loads, any retained results are labelled with their
+previous range and port scope. A failed traffic table does not hide a selected port's chart.
 
 The same scrape already provides four aggregate counter families with `local_port`. Deltas are
 calculated independently per family and port, including counter resets. Schema **13** stores
@@ -913,7 +1079,7 @@ no additional exporter polling occurs. Missing labels form an explicit **Unlabel
 (`unknown` in the API). Numeric labels must be canonical ports 1–65535; a scrape accepts at most
 128 distinct aggregate ports. Invalid labels or excess cardinality reject the whole scrape.
 
-Merged historical rollups cannot be divided retrospectively. The Ports table shows the first
+Merged historical rollups cannot be divided retrospectively. The traffic table shows the first
 successful collection timestamp; older or absent port intervals are **unavailable**, not measured
 zeroes. Coverage is evaluated for each port's four families: first observations, new/missing
 families, failures, cadence changes, endpoint generations and resets prevent complete coverage.
@@ -960,7 +1126,8 @@ return a controlled HTTP 500 and are logged rather than returning an empty HTTP 
 
 If an earlier build has already recorded invalid numbers:
 
-1. Turn off **Enabled** for the affected machine and take/download a backup before any repair.
+1. Turn off **Scrape this machine** for the affected machine (Machines → Edit) and take/download
+   a backup before any repair.
    Work on an offline copy, preserving the original database and backup files.
 2. Inspect the machine's `machine_totals`, `machine_rollups`, `attackers` and `counter_states` rows.
    Count/byte columns should have SQLite type `integer` and nonnegative values. Time columns and
@@ -1009,22 +1176,29 @@ and delete one. Daily
 backups run automatically when `BACKUP_DAILY=true`, keeping the last `BACKUP_KEEP_LAST`
 files.
 
-The same thing from the API:
+Use the same HTTPS origin you signed in to for authenticated API requests. Replace the
+example hostname with your own.
 
 ```bash
 # take one
-curl -fsS -X POST -b cookies.txt -H "X-CSRF-Token: $TOKEN" http://127.0.0.1:18222/api/backups
+curl -fsS -X POST -b cookies.txt -H "X-CSRF-Token: $TOKEN" https://tarpit.example.com/api/backups
 
 # list
-curl -fsS -b cookies.txt http://127.0.0.1:18222/api/backups
+curl -fsS -b cookies.txt https://tarpit.example.com/api/backups
 
 # download
 curl -fsS -b cookies.txt -o backup.db \
-  http://127.0.0.1:18222/api/backups/endlessh-20260824-030000.db
+  https://tarpit.example.com/api/backups/endlessh-20260824-030000.db
+
+# the database the last restore replaced: describe (204 when there is none), download, put back
+curl -fsS -b cookies.txt https://tarpit.example.com/api/backups/previous
+curl -fsS -b cookies.txt -o before-restore.db https://tarpit.example.com/api/backups/previous/download
+curl -fsS -X POST -b cookies.txt -H "X-CSRF-Token: $TOKEN" \
+  https://tarpit.example.com/api/backups/previous/restore
 
 # restore (verified with PRAGMA integrity_check, then swapped in on restart)
 curl -fsS -X POST -b cookies.txt -H "X-CSRF-Token: $TOKEN" \
-  http://127.0.0.1:18222/api/backups/endlessh-20260824-030000.db/restore
+  https://tarpit.example.com/api/backups/endlessh-20260824-030000.db/restore
 ```
 
 Before staging a restore, the dashboard checks the migration sequence, application schema,
@@ -1064,8 +1238,10 @@ restores can fail safely and require more headroom or operator recovery.
 ### Undoing a restore
 
 After startup confirmation, the standalone snapshot of the database immediately before the
-restore is kept as `/data/endlessh.db.previous`. It includes committed WAL data and can be
-uploaded alone through **Settings → Backups → Restore from file** to undo a mistaken restore.
+restore is kept as `/data/endlessh.db.previous`. It includes committed WAL data. The Backups
+card shows it as **Database before the last restore**, with **Download** and **Undo restore**.
+Undo restore stages that database through the same checks as any backup and restarts. A copy
+downloaded earlier can also be uploaded through **Restore from file**.
 The next successfully confirmed restore replaces `.previous`; an undo is also a restore.
 Download or copy recovery generations off-host before attempting another restore if needed.
 
@@ -1128,6 +1304,31 @@ maintenance and geography workers, and waits for both workers and admitted HTTP 
 Only after they have exited does it close the online resolver, local GeoIP database and
 SQLite store. Existing restore staging and startup confirmation rules are unchanged.
 
+After an accepted restore the dashboard starts itself again **in the same process**, applies
+the staged database and resumes listening, usually within a few seconds. No restart policy or
+supervisor is needed for that, so it behaves the same under Compose, `make docker-run`,
+`make run` and a bare binary. If the shutdown before it times out, or a stop signal arrives
+at the same moment, the process exits instead and the staged database is applied at the next
+start. A startup failure after the swap also exits, leaving the recovery journal for that
+next start.
+
+**Working files and scratch space.** SQLite's temporary files for large sorts and groupings
+go to `sqlite-tmp` inside the data directory, so they are limited by the volume and not by the
+container's 32 MiB `/tmp`. With `/tmp` alone, the map, the overview and the year in review
+failed with "database or disk is full" at about a million stored attacker rows. Set
+`SQLITE_TMPDIR` to use another directory. At startup the dashboard empties `sqlite-tmp` and
+removes working copies an interrupted backup, upload or verification left behind
+(`.snapshot-*`, `upload-*.db` and `.endlessh-verify-*` under `backups/`, and
+`endlessh.db.restore.partial-*`), which can each be as large as the database. Stored backups,
+`.restore`, `.previous` and `.rejected` files are never touched.
+
+Only **one restore can be staged at a time**. While one waits to be applied, another restore
+request (a stored backup, an upload, or undoing the last restore) is refused with `409` and
+changes nothing, so the recovery point you chose is the one applied. If a restore request
+fails, nothing is left staged. The one exception says so in its message: when the file could
+be neither made durable nor removed, check the data directory for a `.restore` file before
+restarting.
+
 One **15-second budget** covers HTTP draining and worker completion together. Shutdown logs
 `background workers and HTTP handlers stopped` when they have joined. If work has not
 finished by the deadline, it names pending workers/handlers, logs a timeout and exits with
@@ -1148,6 +1349,15 @@ Compose file and quick-start example set `stop_grace_period: 20s`; `make docker-
 not change an already running deployment until it is recreated with the updated settings.
 
 ## Browser refresh lifecycle and regression tests
+
+After sign-in the dashboard loads the page module alongside a shared
+`GET /api/machines?view=identity` request. This returns the ordered registry,
+including disabled machines and scrape status, without `trapped_now`, `activity`,
+`activity_coverage` or `collection`. Each refresh reconciles selection with these
+IDs before requesting page data. The usual `GET /api/machines` runs alongside the
+panels to fill in recent counts, sparklines and collection progress. An unfinished
+activity request can serve another refresh without holding up the page. The dashboard
+shows a dash until a count is available. Late activity cannot change the selected IDs.
 
 Each page load captures its selected machines, range and filters. A newer load cancels and
 invalidates the previous one; results and labels paint only for the accepted request. Navigation
@@ -1170,6 +1380,18 @@ npx playwright install chromium
 npm run test:ui
 ```
 
+From the repository root, `make test-ui` runs the same suite. The frontend unit tests under
+`web/*_test.mjs` need no installed packages:
+
+```sh
+make test-web
+```
+
+That runs `node --experimental-vm-modules --test web/*_test.mjs`. The flag is required: several
+tests load the page modules through `vm.SourceTextModule`, which Node provides only with it, and
+they fail without it. CI runs both suites on every push and pull request in its **Frontend tests**
+job.
+
 Tests run Chromium in dark and light modes with reduced motion, serve the real frontend from a temporary
 loopback mock server, allow no external browser requests, and deliberately reverse old/new responses. They cover range and machine selection,
 filters, sorting, pagination, country time bases, debounce, route disposal, logout/new login, and
@@ -1185,21 +1407,23 @@ not substitute for these browser interleaving tests.
 
 ### Partial refresh failures and last-known data
 
-Overview panels, the machine sidebar, attacker rows and country choices keep their last successful
+Overview and machine detail panels, the machine sidebar, attacker rows and country choices keep their last successful
 response separately from the newest request error. A failure displays a compact warning with the
 last successful refresh time in UTC, its age, the retained range/filter context and a local retry.
 These timestamps describe successful UI fetches; the existing scrape/activity timestamps still
 describe collection freshness. A failed first load says there is no successful data yet. Healthy
 panels remain usable and continue refreshing; recovery clears the warning.
 
-Map/country failures are not empty results or evidence that geography is unconfigured. A successful
-empty geography result says no geography is known in the selected range; Settings remains the
-place to inspect enabled sources. Known empty machine lists are distinguished from unavailable
+Map and country failures display a retry. Only two successful empty results show the message
+that there are no country totals or points to display. Geography coverage comes from Overview
+and remains available if the chart fails. A failed summary refresh labels prior coverage for
+the same scope, and a range change clears those counts. Settings shows which sources are active.
+Known empty machine lists are distinguished from unavailable
 metadata, so a failed machine refresh does not hide otherwise available overview data.
 
-Retry controls issue reads only. Map, country and attacker-list retries target their own endpoint;
-summary/chart retry fetches their paired overview and time-series inputs so card totals and chart
-context stay consistent. Machine retry uses the existing serialized refresh round. The selected
+Retry controls issue reads only. Map, country, attacker-list, summary, chart and sidebar
+activity retries target their own endpoint. With an older server a summary retry also
+fetches the chart for its totals. Machine list retry uses the existing serialized refresh round. The selected
 country/search/status filters survive failures and retries, including a selected country absent
 from a later successful choice list. Each panel still uses FIX-022 cancellation and generation
 checks. There is no extra refresh scheduler or unbounded response history.
@@ -1212,21 +1436,77 @@ the harness distinguishes that from another logical application request. Optiona
 
 ### Machine scope and attacker navigation
 
-The sidebar defaults to all registered machines, including disabled machines' retained history.
-Every dashboard request sends the checked IDs explicitly; **All** includes disabled history and
-**None** sends `machines=0`. Disabled machines remain unscheduled for collection. Direct API clients
-that omit `machines` still receive enabled machines only; this API default is unchanged.
+The sidebar defaults to all registered machines. **Choose machines** focuses the checkboxes
+or opens the mobile drawer. Choosing a group selects its current members. Links save those
+IDs, so later group edits do not silently add machines to a shared investigation.
+**All** includes disabled machines' retained history. The controls flag this explicitly.
+Disabled machines stay unscheduled. Direct API clients that omit `machines` still receive
+enabled machines only.
 
-Attacker URLs capture machine IDs, range, search, country key, status, time basis, sort/direction
-and page. Changing controls updates the current history entry, so browser Back restores the
-investigation. Changing the sidebar scope preserves filters and resets page to 1 only when the machine set changes. Machine-detail
-“View all” links carry that machine's ID and range and update the checked sidebar scope. The table
-shows its active machines, disabled-history intent and range. Unknown/deleted IDs in a URL are
-pruned against an available machine list; an empty result remains None, rather than selecting all.
+**None** records `machines=0` in the link and skips fleet panel requests. **No machines
+selected** offers **Select all** and **Choose machines**. Unknown or deleted IDs are
+pruned when the machine list is available. A selection that loses its last member stays
+empty. A fleet with no registrations offers to add the first machine.
 
-This uses URL state and the existing local selection preference, with no saved profiles, schema
-migration or server API change. Existing complete sort/IP/machine-ID ordering keeps tied rows stable
-on an unchanged dataset; it does not freeze data while collection changes it.
+Overview and Attackers links include the machine IDs and time preset. Attacker links also
+preserve search, country, status, time basis, sort direction and page. Changing the preset
+or machine set keeps filters and returns to page 1. Browser Back and Forward restore prior
+scopes. Editing filters or paging updates the current history entry. Machine detail follows
+the machine in its URL independently of the checked fleet. Its machine picker retains the
+port and time range. **View all** opens the machine's all-port IP rows for the same range.
+
+The dashboard uses URL state and the existing local selection preference. It needs no saved
+profiles or schema migration. Sorting by the selected value, IP and machine ID keeps tied
+rows stable on an unchanged dataset.
+
+**Prev** and **Next** move from the page still on screen, including after a failed
+request. If a saved page has disappeared, use **Go to page** to reach the last
+remaining page with the same filters, or page 1 when the list is empty.
+Freezing a range fixes its time boundaries. Each page reads its rows and exact
+counts together. Scrapes can change retained totals, status or ordering between
+requests, so a row can appear again or be missed while paging. Retention can
+remove rows. Browser Back restores the numbered query and reads its current results.
+
+### Investigating an address
+
+Select a country in the chart, map or table to filter Attackers by that country. A map
+bubble opens the whole country. Unknown locations and the combined **Other** slice have
+no country link. Choose an IP to replace the prefix search with an exact match on page 1.
+The other filters and sort order stay in effect. Choose a machine name for its details.
+Use **Back** to return to the exact match and again to return to the previous list.
+**Clear exact IP** or start a prefix search to look up other addresses.
+
+**Recently active IPs** opens the list with the recently active status. The count reflects
+current sampled activity. The list also applies your selected time range, so a frozen
+range can show fewer results. **Latest measured activity** marks a reading outside the
+selected range. Its IP link keeps that range and may lead to an empty list.
+
+Use **Copy IP** beside an address or **Copy investigation link** on Attackers. The link
+includes the selected machines, range, filters, sort and page. Share it only with people
+who should see those details. If the browser blocks clipboard access, copy the value from
+the prompt. A link preserves the query, and its results can change as data arrives.
+
+### Year in review
+
+**Review** in the top navigation (`#/review`, or `#/review/2026` for a given year) shows one
+calendar year in UTC as a row of cards: connections opened, connection time, the busiest and
+quietest recorded days, the busiest month, the peak hour, ports and machines. It follows the
+machines ticked in the sidebar. Step through the cards with **Previous** and **Next**, by
+swiping, or with the arrow keys while the row has focus.
+
+Day, month, hour, port and machine figures are recorded counter changes from the minute
+rollups, so they reach back only as far as `RETENTION_DAYS` kept them. The default of 365
+days covers a full year. When history starts after 1 January the page says so. Days with
+nothing recorded are left out of the quietest-day card, because a silent day and a collection
+gap look the same.
+
+Address, country and network cards cover addresses with measured activity in that year. The
+top-address and network cards show each address's **all-time** totals, since per-address
+history by period is not stored. The network card appears only when network names are known,
+which needs online lookups. Cards without data are left out.
+
+`GET /api/review?year=2026&machines=1,2` returns the figures. `year` defaults to the current
+UTC year and must be a whole number from 1970 to 9999; anything else returns HTTP 400.
 
 ## Isolated real-exporter smoke tests
 
@@ -1273,6 +1553,362 @@ cadence, concurrent readers, and storage affect responsiveness. No fixed machine
 idle-memory budget is established by the query measurements below. Reproduce the relevant
 workload on your host before relying on a particular refresh or collection interval.
 
+### Overview HTTP measurements
+
+The [HTTP and SQLite samples](docs/benchmarks/dashboard-20261227-http.txt) compare
+the default full responses with the compact requests on the same build. Each row
+shows p50 / p95 in milliseconds, using nearest ranks. The top five rank by cumulative
+connection time. The scrape column measures a separate concurrent write workload.
+
+| Retained rows | Requests | Overview | Top five | 100-row scrape |
+| ---: | --- | ---: | ---: | ---: |
+| 10,000 | Full | 47.6 / 63.7 | 5.3 / 9.7 | 27.0 / 43.4 |
+| 10,000 | Compact | 10.4 / 12.0 | 3.4 / 4.1 | 20.0 / 26.0 |
+| 100,000 | Full | 567.4 / 623.3 | 60.8 / 95.1 | 26.5 / 82.4 |
+| 100,000 | Compact | 111.9 / 155.0 | 27.8 / 41.4 | 22.2 / 32.2 |
+| 1,000,000 | Full | 4,871.6 / 5,763.3 | 445.3 / 558.2 | 14.1 / 39.8 |
+| 1,000,000 | Compact | 822.3 / 1,206.8 | 201.7 / 282.0 | 16.6 / 20.9 |
+
+The test counts SELECTs through the SQLite driver, including session and machine
+lookups. Overview went from nine to six and the top five from four to three.
+At one million rows, the omitted retained-IP count, rollup sums and grouped
+first-observation count took median times of 2,103, 3.8 and 1,847 ms respectively.
+The redundant top-five count took 233 ms. The combined window and geography query
+still took 325 ms on the compact path. Recent status and latest activity use
+different time bounds. They remain separate. Median summary and top-five bodies
+went from 772 and 2,573 bytes to 652 and 2,538. No database pool wait was recorded.
+
+Run the opt-in profile with temporary disk space and loopback access. It seeds
+ten machines, shared IPv4 and IPv6 addresses, undated imports, missing geography,
+90 days of activity and a day of gapped rollups. No exporter is contacted.
+
+```sh
+GOMAXPROCS=4 go test -tags dashboardbench -run '^TestDashboardReadProfile$' \
+  -v -count=1 -timeout=45m ./internal/api > dashboard-http.txt
+```
+
+The run used Linux/amd64, an i7-10750H, Go 1.26.11, SQLite 3.53.3 and tmpfs.
+After one warmup, 20 interleaved samples per endpoint and mode cover authenticated
+loopback HTTP through reading the full response body at one frozen 24h cutoff.
+Query timings include reading and closing the rows. The writer test runs two
+continuous HTTP readers while timing 100 `ApplyScrape` transactions per mode in
+alternating 50-write blocks. Write p95 was lower at all three sizes, though the
+one-million-row median rose by 2.5 ms. Results depend on workload and storage.
+
+The [browser samples](docs/benchmarks/dashboard-20261227-browser.ndjson) separately
+compare 20 pairs of Chromium runs with identical simulated network delays. They
+track fetch, decoding, accepted data, DOM updates and the next paint opportunity
+using two animation frames. Displayed values matched. Median first visible reading
+on navigation went from 230 to 218 ms, while p95 went from 289 to 311 ms. Median
+time to paint all panels was 240 ms for both versions. These measurements isolate
+browser behavior and do not establish a whole-page speedup. To repeat with the
+pre-change web directory saved separately and the UI test dependencies installed, run
+`node e2e/dashboard-profile.mjs /path/to/previous/web web 20 > dashboard-browser.ndjson`.
+
+### Startup and refresh measurements
+
+The [startup browser log](docs/benchmarks/startup-20261227-browser.ndjson) compares
+20 alternating pairs in Chromium at 1280 × 800. Both versions used the same frozen
+fixture with 260 ms for sidebar activity, 200 ms for the chart and 65 ms for the
+summary. The additional identity request took 15 ms of simulated latency.
+The probe waits two animation frames after a visible reading updates. All pairs
+matched on final cards, health, geography and rankings.
+
+| First visible reading, median / p95 in ms | Previous | With independent loads |
+| --- | ---: | ---: |
+| Session JSON decoded to first reading | 860 / 1,084 | 385 / 973 |
+| Automatic refresh on tab return | 624 / 761 | 154 / 242 |
+| Machines to Overview, starting at pointer down | 346 / 488 | 150 / 225 |
+
+Median time to paint **all** panels on the warm route rose from 347 to 366 ms.
+The browser log records 87 vs 97 long tasks. These mock delays isolate sequencing.
+They cannot predict performance on a particular server.
+
+The separate [HTTP profile](docs/benchmarks/startup-20261227-http.txt) uses the
+same temporary fixture and sampling method as the compact-read benchmark above.
+The initial machine read now uses two SELECTs including session lookup. The five-SELECT
+full list still runs in the background. Summary reads rose from six to eight SELECTs
+to calculate coverage and totals independently of chart delivery. At 10k rows,
+summary median / p95 rose from 26.6 / 57.0 to 163.2 / 225.1 ms. At 1m rows,
+selection went from 110.4 / 151.2 to 0.6 / 0.8 ms and summary from 844.6 / 1,020.9
+to 838.4 / 1,171.3 ms. The two concurrent readers cycle through selection, summary,
+chart and any separate activity request. Scrape-write p95 was lower at each size.
+
+To reproduce with the previous compact UI saved separately, run
+
+```sh
+node e2e/dashboard-profile.mjs /path/to/previous/web web 20 --startup > startup-browser.ndjson
+GOMAXPROCS=4 go test -tags dashboardbench -run '^TestDashboardStartupProfile$' \
+  -v -count=1 -timeout=45m ./internal/api > startup-http.txt
+```
+
+### Sharing identical geography reads
+
+The [HTTP measurements](docs/benchmarks/geography-20261227-http.txt) compare the
+same handlers with sharing off and on. Each viewer requests both geography
+endpoints together for machines 2 and 3 over 24 hours. IDs change order and raw
+cutoffs vary within one effective minute. One cold burst and immediate repeats
+give 20 responses per endpoint at 1 and 5 viewers, 40 at 20 viewers. Every
+response matched the reference JSON and map truncation flag. SELECT counts
+include a session check on every request. Pool wait is summed across requests.
+
+Each arrow runs from sharing off to on. All times are milliseconds. The hit and
+shared columns show percentages of geography responses served from completed
+reads and from queries already running. The last column measures a separate
+phase of 20 scrapes of 100 IPs each under continuous alternating reads. These
+commits invalidate the aggregates even though they fall beyond the measured range.
+
+| Rows | Viewers | SELECTs | Hit / shared % | Countries p95 | Map p95 | Pool wait | Write p95 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10k | 1 | 120 → 43 | 95 / 0 | 9.7 → 2.5 | 7.9 → 2.5 | 0 → 0 | 53.5 → 31.9 |
+| 10k | 5 | 120 → 43 | 75 / 20 | 43.6 → 8.8 | 32.9 → 5.9 | 424.2 → 5.6 | 55.6 → 40.2 |
+| 10k | 20 | 240 → 83 | 50 / 47.5 | 178.5 → 15.3 | 152.0 → 12.8 | 4,961.8 → 21.8 | 105.4 → 73.5 |
+| 100k | 1 | 120 → 43 | 95 / 0 | 53.5 → 3.2 | 21.0 → 3.3 | 0 → 0 | 47.1 → 59.7 |
+| 100k | 5 | 120 → 43 | 75 / 20 | 242.9 → 55.2 | 232.3 → 27.0 | 2,434.3 → 33.4 | 76.2 → 46.5 |
+| 100k | 20 | 240 → 83 | 50 / 47.5 | 702.5 → 46.0 | 608.1 → 17.5 | 26,499.3 → 125.5 | 217.0 → 152.9 |
+| 1m | 1 | 120 → 43 | 95 / 0 | 492.7 → 1.3 | 134.3 → 9.8 | 0 → 0 | 44.2 → 59.1 |
+| 1m | 5 | 120 → 43 | 75 / 20 | 1,888.8 → 369.4 | 1,575.2 → 108.2 | 19,955.8 → 5.7 | 839.4 → 144.9 |
+| 1m | 20 | 240 → 83 | 50 / 47.5 | 6,631.3 → 371.7 | 6,680.4 → 96.6 | 253,260.5 → 88.6 | 3,325.8 → 47.4 |
+
+The three entries used 5,916 accounted bytes. The responses contain just one
+country and one place. The query work comes from scanning and grouping a subset
+of a ten-machine fixture. Frequent writes or different selections can leave
+few reusable results. The byte cap is tested separately with oversized strings
+and a truncated map. These figures describe local loopback and temporary storage.
+At 1m rows and 20 viewers, total measured SELECT time fell from 53.06 to
+0.50 seconds across requests. The single-viewer write p95 rose at 100k and
+1m rows. Part of the profile overlapped with API race tests. Three separate
+100k single-viewer repeats gave 32.4 → 31.7, 22.0 → 28.7 and 24.2 → 22.2 ms.
+These small samples do not establish a consistent single-viewer write benefit.
+
+The [browser measurements](docs/benchmarks/geography-20261227-browser.txt) use
+20 alternating pairs in Chromium at 1280 × 800. Both versions received the same
+mock delays and one location. Only the new client received simulated hit headers.
+Geography paint p95 went from 355 to 237 ms on a cold start, 78 to 76 ms on
+automatic refresh and 73 to 70 ms on return from Machines. On that last route
+the time to paint all panels rose from 283 to 286 ms. Request counts and JSON
+sizes stayed the same. These estimates use two animation frames after an update
+and measure UI work independently of SQLite.
+
+To reproduce with the previous UI saved separately, run
+
+```sh
+GOMAXPROCS=4 go test -tags dashboardbench -run '^TestGeographyReadProfile$' \
+  -v -count=1 -timeout=30m ./internal/api > geography-http.txt
+GOMAXPROCS=4 go test -tags dashboardbench -run '^TestGeographyReadProfile$/^rows=100000$/^viewers=1$' \
+  -v -count=3 -timeout=5m ./internal/api >> geography-http.txt
+node e2e/dashboard-profile.mjs /path/to/previous/web web 20 --geography > geography-browser.txt
+```
+
+### Numbered pages and cursor evaluation
+
+`GET /api/attackers` keeps `page` and `per_page`. A single read transaction
+supplies the exact row count, distinct IP count and page details. For a deep
+page, SQLite can skip fewer rows by starting at the other end of the ordering.
+The inner query reverses the chosen sort and both tie-breakers, including the
+placement of unknown activity dates. The outer query restores the requested
+order. An expired page returns current counts and an empty array. Requests with
+`counts=0` still use a single forward query. No extra index, stored cursor or
+independent count refresh is required.
+
+The [HTTP profile](docs/benchmarks/pagination-20261227-http.txt) used local,
+authenticated requests on a temporary ten-machine database over 90 days,
+ordered by cumulative connection time descending. Deep pages start at 75% of
+the seeded rows. For each size, 20 interleaved samples per strategy include
+session lookup, exact counts, detail joins, 50 rows, HTTP transfer and JSON
+decoding. The test substitutes the old forward selection or a seek predicate
+in the driver for comparison. The transaction and HTTP handler are common to
+all three strategies. Every deep result matched, excluding the evaluation clock.
+
+| Seed rows | First page | Deep, forward | Deep, nearer end | Deep, known cursor | Count alone, nearer end |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10k | 24 / 38 | 46 / 57 | 34 / 53 | 22 / 25 | 17 / 26 |
+| 100k | 240 / 337 | 506 / 735 | 390 / 485 | 218 / 362 | 194 / 238 |
+| 1m | 3,068 / 7,373 | 6,801 / 16,190 | 5,800 / 11,767 | 3,007 / 7,286 | 2,561 / 4,547 |
+
+Values are p50 / p95 in milliseconds. On the million-row fixture the deep
+page skipped 222,922 keys instead of 750,000. The response was about 23.7 kB.
+The profile recorded three SELECTs per request, four on registry misses, and
+zero connection-pool wait. Local CPU load varied during sampling. The last
+million-row requests overlapped other checks, so tail estimates are noisy.
+
+The cursor trial used the previous page's final sort value, IP and machine ID.
+It was fastest for an adjacent deep page with an available boundary. The count
+alone still took a median 2,626 ms at 1m rows. Reading the previous page to
+obtain the boundary took another 5,142 ms once. A direct link has no such
+boundary, and later changes to a cumulative value can move it across pages.
+The production query uses the nearer end for both direct and sequential
+navigation. The cursor experiment is limited to the default ranking.
+
+The [index trial](docs/benchmarks/pagination-20261227-index.txt) added
+`(trapped_seconds DESC, ip_address ASC, machine_id ASC, last_measured_activity_at)`
+only to checkpointed fixture copies. It added 286,720 / 3,002,368 / 30,945,280
+bytes at 10k / 100k / 1m rows. SQLite 3.53.3 chose the machine primary key and a
+temporary sort in both directions with and without this index. At 1m rows,
+100-IP scrape p95 changed from 64.2 to 59.4 ms for existing IPs and 50.5 to
+48.9 ms for new ones. Write costs varied across sizes. The extra 10.79% storage
+at 1m rows bought no change to the tested plan.
+
+In a separate [write comparison](docs/benchmarks/pagination-20261227-writer.txt),
+two viewers repeatedly opened page 1,501 at 100k rows during 40 scrapes of 100
+IPs per run. Write p95 was 40.2 and 47.4 ms before, 33.9 and 42.8 ms after.
+No reader returned different rows or counts for this fixed historical range.
+Separate regression tests commit a scrape and a prune inside the range between
+the two queries to check snapshot consistency.
+
+The [Chromium profile](docs/benchmarks/pagination-20261227-browser.ndjson)
+used 20 alternating pairs at 1280 × 800 with identical mock responses.
+Table paint p95 changed from 211 to 228 ms for Next, 213 to 194 ms for Prev
+and 216 to 222 ms for Back from an exact-IP view. Long tasks went from 85
+to 91. The browser test estimates paint with two animation frames, with no
+SQLite work. These results show mixed UI timing and unchanged request counts.
+
+To reproduce, save the previous web directory and run
+
+```sh
+GOMAXPROCS=4 go test -tags dashboardbench -run '^TestPaginationProfile$' \
+  -v -count=1 -timeout=45m ./internal/api
+GOMAXPROCS=4 go test -tags dashboardbench -run '^TestPaginationIndexProfile$' \
+  -v -count=1 -timeout=30m ./internal/store
+GOMAXPROCS=4 go test -tags dashboardbench -run '^TestPaginationWriterProfile$' \
+  -v -count=1 -timeout=8m ./internal/api
+node e2e/dashboard-profile.mjs /path/to/previous/web web 20 --pagination
+```
+
+For the writer comparison, use the same `internal/api/pagination_writer_test.go`
+in both source trees and run in before, after, after, before order.
+
+### Overview rendering and pointer measurements
+
+The sidebar keeps cards by machine ID. The attacker tables keep rows by
+machine ID and IP while their layout stays the same. Refreshes still update
+ages, links, colours and status labels. Chart and map frames stay mounted
+while their data changes. Chart hover uses the last mouse position per
+animation frame and reuses the series labels. Keyboard and tap selection
+remain immediate. Resizing or scrolling invalidates the cached plot bounds.
+
+The [Chromium measurements](docs/benchmarks/rendering-20261227-browser.ndjson)
+compare six alternating pairs per fleet size on an i7-10750H with Chromium
+151.0.7922.34, 1280 × 800, dark theme and reduced motion. All machines were
+selected for a frozen 90-day range with 90 daily buckets. Each run refreshed
+identical data, then changed the first machine’s final bucket, activity,
+summary, top row and geography totals. Each refresh read the same seven
+endpoints from local mock responses. No database, network or scrape timing
+is included. The 1,000-machine chart response alone was 15.8 MB.
+
+Times in milliseconds show before → after. Script and layout are medians
+from the Chromium main thread. Script includes callbacks, events and promise
+continuations, which can include synchronous layout. The durations overlap.
+Paint estimates run from Refresh now through panel and activity completion
+and two animation frames. Each six-run p95 is the largest sample. Long tasks
+are browser-reported tasks of at least 50 ms across the six refreshes. A dash
+means there was no such task.
+
+| Machines | Data | Script | Layout | Paint p50 | Paint p95 | Long tasks | Longest (ms) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | unchanged | 19.8 → 7.1 | 16.1 → 1.1 | 44.8 → 27.4 | 73.7 → 29.5 | 0 → 0 | – → – |
+| 10 | changed | 16.8 → 10.5 | 16.4 → 2.9 | 43.4 → 30.9 | 56.5 → 36.1 | 0 → 0 | – → – |
+| 100 | unchanged | 121.5 → 18.7 | 126.3 → 2.1 | 308.5 → 44.7 | 339.6 → 45.0 | 11 → 0 | 186 → – |
+| 100 | changed | 118.6 → 33.2 | 142.2 → 12.8 | 321.2 → 71.8 | 338.2 → 95.9 | 11 → 0 | 207 → – |
+| 1,000 | unchanged | 967.8 → 147.7 | 1,149.9 → 15.4 | 2,629.4 → 184.1 | 3,018.7 → 218.3 | 18 → 6 | 599 → 131 |
+| 1,000 | changed | 1,142.5 → 248.7 | 1,071.3 → 109.0 | 2,756.0 → 531.0 | 3,281.2 → 575.9 | 18 → 18 | 661 → 276 |
+
+In every updated run the sidebar kept all its cards, the top table kept all
+five rows and the chart slider and map outline stayed mounted. The proposed
+50 ms task target remains unmet at 1,000 machines. Updating the first series
+changes every stacked layer above it. Even identical responses require
+decoding and checking 90,000 samples.
+
+Each pointer run dispatched 24 synthetic mouse moves in six bursts. Two
+bursts repeated the previous bucket. Plot bounds reads fell from 24 to 1
+and cursor updates from 13 to 4. The test checks the final bucket and
+tooltip value after every burst. The table covers the 24 changed bursts
+per version and size, from dispatch to the final cursor mutation and to a
+two-frame estimate of paint.
+
+| Machines | Update p50 | Update p95 | Paint p50 | Paint p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 | 3.2 → 16.8 | 6.1 → 19.7 | 33.3 → 33.3 | 33.4 → 33.6 |
+| 100 | 14.2 → 16.9 | 15.9 → 19.0 | 33.1 → 33.1 | 33.2 → 35.8 |
+| 1,000 | 155.7 → 17.2 | 186.3 → 22.2 | 181.2 → 131.6 | 214.4 → 183.1 |
+
+At small sizes, scheduling the update can add a frame before the DOM changes.
+At 1,000 machines, the full tooltip still lays out all series. Browser tracing,
+machine load and synthetic event timing limit generalisation to real devices.
+
+To reproduce with a saved copy of the earlier web directory and the pinned
+Playwright installation, run
+
+```sh
+node e2e/render-profile.mjs /path/to/previous/web web 6 > rendering.ndjson
+```
+
+### Chart and port collection measurements
+
+The [paired refresh traces](docs/benchmarks/cardinality-20261227-chart.txt) use Chromium
+151 at 1280 × 800 on a Linux i7-10750H with four Go processors. One viewer refreshed
+128 machines over 90 days with one covered minute per machine per day. A concurrent
+writer applied 100-IP scrapes to a temporary SQLite database with a 10 ms pause between
+writes. Two fresh processes per version ran in opposite order, each with one warmup and
+20 measured refreshes. The chart used 862 CSS pixels. Median and nearest-rank p95
+below pool 40 refreshes per version. Paint is estimated two frames after the view and
+sidebar update. The chart element count includes its accessible table.
+
+| Measurement | Previous | Bounded chart |
+| --- | ---: | ---: |
+| Series / displayed points | 128 / 11,520 | 1 / 90 |
+| Median chart JSON bytes | 2,726,009 | 23,093 |
+| Chart card elements | 12,564 | 505 |
+| Fetch to decoded text, ms (median / p95) | 161.2 / 190.6 | 101.7 / 110.2 |
+| JSON parse, ms | 4.4 / 7.3 | 0.1 / 0.1 |
+| Refresh to paint, ms | 229.1 / 252.6 | 148.0 / 164.4 |
+| Renderer task time, ms | 90.1 / 152.3 | 26.9 / 34.7 |
+| Go process CPU per refresh interval, ms | 394.8 / 444.8 | 295.5 / 329.4 |
+| Go process RSS, KiB | 46,606 / 50,444 | 39,924 / 213,800 |
+| SQLite pool wait per interval, ms | 8.6 / 14.2 | 9.3 / 19.4 |
+
+CPU includes overlapping writes. Shorter intervals include fewer writes. Peak RSS with
+setup was 221,164 / 220,304 KiB across the two versions. Early samples raised the new
+RSS p95. Write p95 rose from 16.9 to 20.9 ms and from 18.3 to 18.8 ms in the two pairs.
+These measurements show a smaller chart and faster browser updates on this fixture.
+They do not establish lower peak memory or faster writes. Exact readings still require
+processing source data. A read snapshot covers all batches, each sized for at most
+512 machines and 32,768 source points for the supported API ranges.
+
+The [collection samples](docs/benchmarks/cardinality-20261227-ports.txt) use 4,096
+synthetic IPv6 addresses and 8,192 parsed client counters plus four aggregate families
+per port. Each sample advances the counters. Collection includes parsing, applying the
+snapshot and recording success on temporary SQLite storage. Process CPU and peak RSS
+also include fixture generation and warmup. Each pair ran twice in opposite order.
+The isolated coverage figures are medians of five trials.
+
+| Ports | Coverage only, µs before → after | Full collection median, ms (pass 1) | Full collection median, ms (pass 2) |
+| ---: | ---: | ---: | ---: |
+| 1 | 141.6 → 3.2 | 619.3 → 642.7 | 676.2 → 754.2 |
+| 16 | 2,512.7 → 65.8 | 654.5 → 654.6 | 716.6 → 741.5 |
+| 128 | 29,182.1 → 420.6 | 751.9 → 794.6 | 739.5 → 729.1 |
+
+Grouping avoids repeated scans of client state. Full collection showed no consistent
+speedup. Peak process RSS ranged from 38,736 to 40,828 KiB. Worker counts and the
+SQLite connection pool are unchanged.
+
+Run on Linux with the UI test dependencies and Chromium installed. To compare with
+the earlier source, copy only `internal/api/chart_profile_test.go`, `e2e/chart-profile.mjs`
+and `internal/scrape/port_cardinality_test.go` into that checkout. Run the first two
+profiles on both versions. The final benchmark includes both coverage strategies.
+
+```sh
+export GOMAXPROCS=4
+go test -tags dashboardbench,browserbench -run '^TestChartRefreshProfile$' -v -count=1 -timeout=5m ./internal/api
+go test -c -o /tmp/endlessh-ports.test ./internal/scrape
+for ports in 1 16 128; do
+  /usr/bin/time -f 'user=%Us system=%Ss wall=%es peak_rss=%MKiB' \
+    /tmp/endlessh-ports.test -test.run '^$' -test.bench "^BenchmarkClientSeriesCollection$/^ports=$ports$" \
+    -test.benchtime=21x -test.benchmem
+done
+go test ./internal/scrape -run '^$' -bench '^BenchmarkPortCoverage$' -benchmem -benchtime=300ms -count=5
+```
+
 ### Reproducing retained-row query measurements
 
 `internal/store/queries_benchmark_test.go` generates disposable 10k/100k/1m attacker-row
@@ -1297,7 +1933,8 @@ Use `/rows=100000$/ipindex=true$/page-` after the benchmark name to select just 
 100k page cases. Set `DASHBOARD_BENCH_WIDE_PAGE=1` to compare the former wide-row sorting strategy
 against current narrow-key page selection. Both include total/distinct counts and
 full detail decoding. Page order is sort value (requested direction), canonical IP text ascending,
-then machine ID ascending. OFFSET still has to visit and sort preceding rows.
+then machine ID ascending. The numbered endpoint now uses the nearer end as
+described above. The historical measurements below use forward OFFSET.
 Narrow-key selection fetches full details after sorting keys. It improves the measured million-row
 deep-page workload, with a small-dataset latency tradeoff described below. API fields and page numbers are
 unchanged. A complete order stabilizes ties in an unchanged dataset;
@@ -1431,12 +2068,42 @@ samples are cumulative and do not establish active sessions. Wrong types, malfor
 responses and transport failures still fail the test; reached-but-invalid responses are distinguished
 from connection failures. Registration remains independent of testing.
 
+### Following collection progress
+
+The Machines page shows progress for the machine you just saved or the only registered
+machine. Open any machine to see the same steps. They cover the current endpoint across all
+ports and retained history, independent of the chart range. The list refreshes automatically.
+
+1. **Saved** confirms registration. Enable scraping in Edit to start scheduled collection.
+2. **Scrape attempted** means a scheduled attempt was recorded. If it failed, review the
+   error and check the host, Prometheus port and metrics path in Edit.
+3. **Successful observation** means a scheduled scrape succeeded. An empty response can
+   still parse successfully. If traffic is expected, use **Test connection** in Edit and
+   check the reported families. Aggregate counters supply machine totals. Per-IP counters
+   supply client details. An unrelated metrics service can also return a valid response.
+4. **Baseline stored** means there is a counter reading to compare against, even if zero.
+   Initial per-IP totals can include imported history with an unknown activity time.
+   Find those rows in Attackers under **Activity time unknown**.
+5. **Measured growth** means a later scrape recorded a positive change in a machine or
+   per-IP counter. A successful baseline with no later growth is normal. A missing sample,
+   failed scrape or stale reading cannot confirm that traffic stopped.
+
+The existing `GET /api/machines` list adds a `collection` object per machine. `baseline` reports
+a retained raw counter. `sampled` checks for a counter updated in the last successful scrape's
+second. `undated_ips` flags imported or legacy rows still awaiting measured activity.
+`measured_growth` uses retained positive rollups or measured client activity. An endpoint
+edit resets progress while preserving older history. In the edit minute the dashboard uses
+per-generation port records for aggregate growth and ignores IP timestamps in the exact
+second of the edit because they cannot distinguish endpoints. Retention can remove evidence.
+The connection test never advances these steps.
+
 ## Troubleshooting
 
 ### A machine shows "down"
 
-Status is `down` after repeated consecutive scrape failures, `degraded` after the first one. The UI
-shows the last error text on the machine — read that first. Then, from a host that can reach the
+Three consecutive scrape failures produce `down` for an enabled machine. An earlier failure
+can show as `degraded`, `stale` or no successful scrape yet. Check **Latest scrape failed**
+and read the machine's error first. Then, from a host that can reach the
 target:
 
 ```bash
@@ -1457,14 +2124,13 @@ status returns to `ok`; the gap stays visible in the charts.
 
 ### No data appearing
 
-- Give it two scrape intervals. Nothing shows up before the second scrape, because the first one
-  only establishes the counter baseline to compute deltas from.
-- A tarpit no attacker has touched yet reports zeros. Confirm real traffic by connecting to it
-  yourself: `nc TARPIT_HOST 2222` should hang and slowly print junk. Leave it open for a minute and
-  you should appear in the Attackers list.
-- Check that the machine is `enabled` and selected in the machine multi-select at the top of the
-  page — an empty selection means all enabled machines, but an explicit selection can hide the one
-  you are looking at.
+- Check [collection progress](#following-collection-progress). The first reading of each
+  counter establishes a baseline. A fresh exporter can have no supported samples yet.
+  A later reading of the same counter is needed to measure growth.
+- Check that the machine is scraped (**Scrape this machine** in Machines → Edit) and ticked in
+  the **Machines** sidebar. On a narrow screen the sidebar opens from the button beside the logo.
+  Nothing ticked means no machine is reported on, and the page offers **Select all**. A fresh
+  browser starts with every registered machine ticked, disabled ones included.
 - Check the selected time window. A 24h window on a tarpit that was down all day looks identical to
   a broken dashboard.
 
@@ -1518,9 +2184,9 @@ rather than showing placeholder text. Causes, in order of likelihood:
 
 ## Building from source
 
-Source builds require **Go 1.26.10** on the 1.26 line, or a security-patched newer release
-(**Go 1.27.3 or later** on the 1.27 line). CI and the digest-pinned Docker builder use
-**Go 1.26.10** and disable automatic toolchain switching so the compiler is explicit. The
+Source builds require **Go 1.26.12** on the 1.26 line, or a newer release line at a patch
+level that carries the same security fixes. CI and the digest-pinned Docker builder use
+**Go 1.26.12** and disable automatic toolchain switching so the compiler is explicit. The
 `go.mod` minimum refuses older 1.26 compilers; when choosing another release line, check its
 corresponding security patch level rather than relying only on that minimum.
 
@@ -1535,20 +2201,26 @@ the local build and the binary extracted from the container image, alongside the
 and image-size gate. `make docker-build` uses the pinned builder without requiring a local Go
 installation.
 
-Go 1.26.10 includes the fixes referenced in
+Go 1.26.12 includes the fixes referenced in
 [GO-2026-6609](https://pkg.go.dev/vuln/GO-2026-6609),
-[GO-2026-6608](https://pkg.go.dev/vuln/GO-2026-6608), and
-[GO-2026-6809](https://pkg.go.dev/vuln/GO-2026-6809). Go's standard library is compiled into this
+[GO-2026-6608](https://pkg.go.dev/vuln/GO-2026-6608),
+[GO-2026-6809](https://pkg.go.dev/vuln/GO-2026-6809),
+[GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859), an HTTP/1 server crash that is reachable
+from this server's request path, and
+[GO-2026-7039](https://pkg.go.dev/vuln/GO-2026-7039), a multipart header memory issue on the
+path the signed-in backup upload uses. Four more standard-library advisories fixed in the same
+release were also reachable from this code: GO-2026-7037, GO-2026-7049, GO-2026-7051 and
+GO-2026-7052. Go's standard library is compiled into this
 static binary: updating the host's Go installation or only the runtime base image does not patch
 an existing binary. Rebuild and redeploy the dashboard, or install a release verified to contain
 the patched compiler. This compiler update changes no database schema or configuration.
 
 ## Versions and upgrading
 
-The versioned reference for this release is `ghcr.io/aiulian25/endlessh-dashboard:1.6.0`:
+The versioned reference for this release is `ghcr.io/aiulian25/endlessh-dashboard:1.7.0`:
 
 ```yaml
-image: ghcr.io/aiulian25/endlessh-dashboard:1.6.0
+image: ghcr.io/aiulian25/endlessh-dashboard:1.7.0
 ```
 
 The quick start references `ghcr.io/aiulian25/endlessh-dashboard:latest`, a mutable tag. Verify

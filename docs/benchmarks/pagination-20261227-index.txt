@@ -1,0 +1,127 @@
+=== RUN   TestPaginationIndexProfile
+=== RUN   TestPaginationIndexProfile/rows=10000
+    pagination_index_test.go:49: rows=10000 go=go1.26.11 GOMAXPROCS=4 candidate=CREATE INDEX candidate_attacker_rank ON attackers
+        		(trapped_seconds DESC, ip_address ASC, machine_id ASC, last_measured_activity_at)
+    pagination_index_test.go:67: rows=10000 indexed=false sqlite=3.53.3 page_size=4096 pages=998 free=0 bytes=4087808
+    pagination_index_test.go:85: indexed=false reverse=false offset=7500 plan=CO-ROUTINE page_keys
+    pagination_index_test.go:85: indexed=false reverse=false offset=7500 plan=SEARCH attackers USING PRIMARY KEY (machine_id=?)
+    pagination_index_test.go:85: indexed=false reverse=false offset=7500 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:85: indexed=false reverse=false offset=7500 plan=SCAN page_keys
+    pagination_index_test.go:85: indexed=false reverse=false offset=7500 plan=SEARCH attackers USING PRIMARY KEY (machine_id=? AND ip_address=?)
+    pagination_index_test.go:85: indexed=false reverse=false offset=7500 plan=SEARCH machines USING INTEGER PRIMARY KEY (rowid=?)
+    pagination_index_test.go:85: indexed=false reverse=true offset=2179 plan=CO-ROUTINE page_keys
+    pagination_index_test.go:85: indexed=false reverse=true offset=2179 plan=SEARCH attackers USING PRIMARY KEY (machine_id=?)
+    pagination_index_test.go:85: indexed=false reverse=true offset=2179 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:85: indexed=false reverse=true offset=2179 plan=SCAN page_keys
+    pagination_index_test.go:85: indexed=false reverse=true offset=2179 plan=SEARCH attackers USING PRIMARY KEY (machine_id=? AND ip_address=?)
+    pagination_index_test.go:85: indexed=false reverse=true offset=2179 plan=SEARCH machines USING INTEGER PRIMARY KEY (rowid=?)
+    pagination_index_test.go:85: indexed=false reverse=true offset=2179 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:67: rows=10000 indexed=true sqlite=3.53.3 page_size=4096 pages=1068 free=0 bytes=4374528
+    pagination_index_test.go:85: indexed=true reverse=false offset=7500 plan=CO-ROUTINE page_keys
+    pagination_index_test.go:85: indexed=true reverse=false offset=7500 plan=SEARCH attackers USING PRIMARY KEY (machine_id=?)
+    pagination_index_test.go:85: indexed=true reverse=false offset=7500 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:85: indexed=true reverse=false offset=7500 plan=SCAN page_keys
+    pagination_index_test.go:85: indexed=true reverse=false offset=7500 plan=SEARCH attackers USING PRIMARY KEY (machine_id=? AND ip_address=?)
+    pagination_index_test.go:85: indexed=true reverse=false offset=7500 plan=SEARCH machines USING INTEGER PRIMARY KEY (rowid=?)
+    pagination_index_test.go:85: indexed=true reverse=true offset=2179 plan=CO-ROUTINE page_keys
+    pagination_index_test.go:85: indexed=true reverse=true offset=2179 plan=SEARCH attackers USING PRIMARY KEY (machine_id=?)
+    pagination_index_test.go:85: indexed=true reverse=true offset=2179 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:85: indexed=true reverse=true offset=2179 plan=SCAN page_keys
+    pagination_index_test.go:85: indexed=true reverse=true offset=2179 plan=SEARCH attackers USING PRIMARY KEY (machine_id=? AND ip_address=?)
+    pagination_index_test.go:85: indexed=true reverse=true offset=2179 plan=SEARCH machines USING INTEGER PRIMARY KEY (rowid=?)
+    pagination_index_test.go:85: indexed=true reverse=true offset=2179 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:91: rows=10000 extra_bytes=286720 extra_pct=7.01
+    pagination_index_test.go:134: rows=10000 new=false indexed=false writes=[50.69988ms 41.60599ms 40.414564ms 56.722647ms 59.035456ms 40.827014ms 39.637986ms 67.536019ms 62.125242ms 60.239164ms 29.012454ms 41.726192ms 42.464412ms 38.912269ms 27.555252ms 63.007535ms 48.958299ms 38.547999ms 43.000386ms 48.395016ms]
+    pagination_index_test.go:136: summary rows=10000 new=false indexed=false n=20 p50_us=42464 p95_us=63007
+    pagination_index_test.go:134: rows=10000 new=false indexed=true writes=[49.846713ms 48.78891ms 36.868084ms 48.737153ms 44.740538ms 44.717518ms 43.050582ms 44.562988ms 57.210534ms 96.736754ms 39.525982ms 41.743551ms 43.66359ms 37.889834ms 29.696073ms 34.19775ms 63.141417ms 68.006207ms 39.897455ms 40.67097ms]
+    pagination_index_test.go:136: summary rows=10000 new=false indexed=true n=20 p50_us=43663 p95_us=68006
+    pagination_index_test.go:134: rows=10000 new=true indexed=false writes=[61.864149ms 112.376161ms 140.611502ms 44.881566ms 44.360991ms 58.814756ms 115.648675ms 53.387773ms 77.5432ms 62.413666ms 115.571477ms 72.111287ms 58.012774ms 79.07566ms 69.681785ms 48.462238ms 105.595943ms 59.39867ms 71.09172ms 116.544471ms]
+    pagination_index_test.go:136: summary rows=10000 new=true indexed=false n=20 p50_us=69681 p95_us=116544
+    pagination_index_test.go:134: rows=10000 new=true indexed=true writes=[79.698945ms 63.303232ms 103.77052ms 42.765891ms 53.520873ms 117.574895ms 96.484179ms 52.389445ms 73.419518ms 57.896098ms 81.264018ms 71.14352ms 63.034481ms 91.04066ms 57.752829ms 44.612542ms 102.581532ms 72.353633ms 48.990748ms 82.340715ms]
+    pagination_index_test.go:136: summary rows=10000 new=true indexed=true n=20 p50_us=71143 p95_us=103770
+=== RUN   TestPaginationIndexProfile/rows=100000
+    pagination_index_test.go:49: rows=100000 go=go1.26.11 GOMAXPROCS=4 candidate=CREATE INDEX candidate_attacker_rank ON attackers
+        		(trapped_seconds DESC, ip_address ASC, machine_id ASC, last_measured_activity_at)
+    pagination_index_test.go:67: rows=100000 indexed=false sqlite=3.53.3 page_size=4096 pages=7160 free=0 bytes=29327360
+    pagination_index_test.go:85: indexed=false reverse=false offset=75000 plan=CO-ROUTINE page_keys
+    pagination_index_test.go:85: indexed=false reverse=false offset=75000 plan=SEARCH attackers USING PRIMARY KEY (machine_id=?)
+    pagination_index_test.go:85: indexed=false reverse=false offset=75000 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:85: indexed=false reverse=false offset=75000 plan=SCAN page_keys
+    pagination_index_test.go:85: indexed=false reverse=false offset=75000 plan=SEARCH attackers USING PRIMARY KEY (machine_id=? AND ip_address=?)
+    pagination_index_test.go:85: indexed=false reverse=false offset=75000 plan=SEARCH machines USING INTEGER PRIMARY KEY (rowid=?)
+    pagination_index_test.go:85: indexed=false reverse=true offset=22247 plan=CO-ROUTINE page_keys
+    pagination_index_test.go:85: indexed=false reverse=true offset=22247 plan=SEARCH attackers USING PRIMARY KEY (machine_id=?)
+    pagination_index_test.go:85: indexed=false reverse=true offset=22247 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:85: indexed=false reverse=true offset=22247 plan=SCAN page_keys
+    pagination_index_test.go:85: indexed=false reverse=true offset=22247 plan=SEARCH attackers USING PRIMARY KEY (machine_id=? AND ip_address=?)
+    pagination_index_test.go:85: indexed=false reverse=true offset=22247 plan=SEARCH machines USING INTEGER PRIMARY KEY (rowid=?)
+    pagination_index_test.go:85: indexed=false reverse=true offset=22247 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:67: rows=100000 indexed=true sqlite=3.53.3 page_size=4096 pages=7893 free=0 bytes=32329728
+    pagination_index_test.go:85: indexed=true reverse=false offset=75000 plan=CO-ROUTINE page_keys
+    pagination_index_test.go:85: indexed=true reverse=false offset=75000 plan=SEARCH attackers USING PRIMARY KEY (machine_id=?)
+    pagination_index_test.go:85: indexed=true reverse=false offset=75000 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:85: indexed=true reverse=false offset=75000 plan=SCAN page_keys
+    pagination_index_test.go:85: indexed=true reverse=false offset=75000 plan=SEARCH attackers USING PRIMARY KEY (machine_id=? AND ip_address=?)
+    pagination_index_test.go:85: indexed=true reverse=false offset=75000 plan=SEARCH machines USING INTEGER PRIMARY KEY (rowid=?)
+    pagination_index_test.go:85: indexed=true reverse=true offset=22247 plan=CO-ROUTINE page_keys
+    pagination_index_test.go:85: indexed=true reverse=true offset=22247 plan=SEARCH attackers USING PRIMARY KEY (machine_id=?)
+    pagination_index_test.go:85: indexed=true reverse=true offset=22247 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:85: indexed=true reverse=true offset=22247 plan=SCAN page_keys
+    pagination_index_test.go:85: indexed=true reverse=true offset=22247 plan=SEARCH attackers USING PRIMARY KEY (machine_id=? AND ip_address=?)
+    pagination_index_test.go:85: indexed=true reverse=true offset=22247 plan=SEARCH machines USING INTEGER PRIMARY KEY (rowid=?)
+    pagination_index_test.go:85: indexed=true reverse=true offset=22247 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:91: rows=100000 extra_bytes=3002368 extra_pct=10.24
+    pagination_index_test.go:134: rows=100000 new=false indexed=false writes=[70.78263ms 69.220795ms 69.090575ms 80.259748ms 88.254042ms 71.36163ms 107.071475ms 69.761242ms 44.712536ms 47.260869ms 59.696189ms 84.357813ms 65.361769ms 80.770622ms 50.661582ms 51.452282ms 54.011938ms 74.971833ms 52.752383ms 68.956148ms]
+    pagination_index_test.go:136: summary rows=100000 new=false indexed=false n=20 p50_us=69090 p95_us=88254
+    pagination_index_test.go:134: rows=100000 new=false indexed=true writes=[89.122236ms 48.508395ms 66.717352ms 63.960056ms 43.247561ms 69.442829ms 68.64891ms 57.909826ms 36.764962ms 31.974159ms 62.742299ms 59.325549ms 53.079147ms 62.000935ms 58.811469ms 53.226744ms 41.661938ms 46.11259ms 62.994696ms 94.033738ms]
+    pagination_index_test.go:136: summary rows=100000 new=false indexed=true n=20 p50_us=58811 p95_us=89122
+    pagination_index_test.go:134: rows=100000 new=true indexed=false writes=[88.031626ms 100.216629ms 93.165067ms 87.328423ms 63.8896ms 69.141565ms 66.504961ms 57.212824ms 66.01947ms 71.912809ms 121.984413ms 66.328161ms 69.074948ms 65.379743ms 80.076777ms 63.264353ms 52.596156ms 91.090076ms 76.763025ms 106.391218ms]
+    pagination_index_test.go:136: summary rows=100000 new=true indexed=false n=20 p50_us=69141 p95_us=106391
+    pagination_index_test.go:134: rows=100000 new=true indexed=true writes=[87.987593ms 88.387623ms 51.29606ms 57.533645ms 97.218633ms 105.688893ms 53.979569ms 54.99156ms 106.930279ms 78.0243ms 59.429502ms 60.515215ms 73.062029ms 81.075241ms 43.685255ms 68.004478ms 43.881634ms 63.126732ms 79.00207ms 88.715476ms]
+    pagination_index_test.go:136: summary rows=100000 new=true indexed=true n=20 p50_us=68004 p95_us=105688
+=== RUN   TestPaginationIndexProfile/rows=1000000
+    pagination_index_test.go:49: rows=1000000 go=go1.26.11 GOMAXPROCS=4 candidate=CREATE INDEX candidate_attacker_rank ON attackers
+        		(trapped_seconds DESC, ip_address ASC, machine_id ASC, last_measured_activity_at)
+    pagination_index_test.go:67: rows=1000000 indexed=false sqlite=3.53.3 page_size=4096 pages=69997 free=0 bytes=286707712
+    pagination_index_test.go:85: indexed=false reverse=false offset=750000 plan=CO-ROUTINE page_keys
+    pagination_index_test.go:85: indexed=false reverse=false offset=750000 plan=SEARCH attackers USING PRIMARY KEY (machine_id=?)
+    pagination_index_test.go:85: indexed=false reverse=false offset=750000 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:85: indexed=false reverse=false offset=750000 plan=SCAN page_keys
+    pagination_index_test.go:85: indexed=false reverse=false offset=750000 plan=SEARCH attackers USING PRIMARY KEY (machine_id=? AND ip_address=?)
+    pagination_index_test.go:85: indexed=false reverse=false offset=750000 plan=SEARCH machines USING INTEGER PRIMARY KEY (rowid=?)
+    pagination_index_test.go:85: indexed=false reverse=true offset=222922 plan=CO-ROUTINE page_keys
+    pagination_index_test.go:85: indexed=false reverse=true offset=222922 plan=SEARCH attackers USING PRIMARY KEY (machine_id=?)
+    pagination_index_test.go:85: indexed=false reverse=true offset=222922 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:85: indexed=false reverse=true offset=222922 plan=SCAN page_keys
+    pagination_index_test.go:85: indexed=false reverse=true offset=222922 plan=SEARCH attackers USING PRIMARY KEY (machine_id=? AND ip_address=?)
+    pagination_index_test.go:85: indexed=false reverse=true offset=222922 plan=SEARCH machines USING INTEGER PRIMARY KEY (rowid=?)
+    pagination_index_test.go:85: indexed=false reverse=true offset=222922 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:67: rows=1000000 indexed=true sqlite=3.53.3 page_size=4096 pages=77552 free=0 bytes=317652992
+    pagination_index_test.go:85: indexed=true reverse=false offset=750000 plan=CO-ROUTINE page_keys
+    pagination_index_test.go:85: indexed=true reverse=false offset=750000 plan=SEARCH attackers USING PRIMARY KEY (machine_id=?)
+    pagination_index_test.go:85: indexed=true reverse=false offset=750000 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:85: indexed=true reverse=false offset=750000 plan=SCAN page_keys
+    pagination_index_test.go:85: indexed=true reverse=false offset=750000 plan=SEARCH attackers USING PRIMARY KEY (machine_id=? AND ip_address=?)
+    pagination_index_test.go:85: indexed=true reverse=false offset=750000 plan=SEARCH machines USING INTEGER PRIMARY KEY (rowid=?)
+    pagination_index_test.go:85: indexed=true reverse=true offset=222922 plan=CO-ROUTINE page_keys
+    pagination_index_test.go:85: indexed=true reverse=true offset=222922 plan=SEARCH attackers USING PRIMARY KEY (machine_id=?)
+    pagination_index_test.go:85: indexed=true reverse=true offset=222922 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:85: indexed=true reverse=true offset=222922 plan=SCAN page_keys
+    pagination_index_test.go:85: indexed=true reverse=true offset=222922 plan=SEARCH attackers USING PRIMARY KEY (machine_id=? AND ip_address=?)
+    pagination_index_test.go:85: indexed=true reverse=true offset=222922 plan=SEARCH machines USING INTEGER PRIMARY KEY (rowid=?)
+    pagination_index_test.go:85: indexed=true reverse=true offset=222922 plan=USE TEMP B-TREE FOR ORDER BY
+    pagination_index_test.go:91: rows=1000000 extra_bytes=30945280 extra_pct=10.79
+    pagination_index_test.go:134: rows=1000000 new=false indexed=false writes=[64.182266ms 45.345781ms 39.289219ms 33.141415ms 35.124761ms 37.532574ms 43.974362ms 63.176294ms 50.559721ms 41.676731ms 44.116195ms 34.835385ms 37.137612ms 52.867733ms 46.324498ms 92.145961ms 55.758755ms 60.066047ms 57.793433ms 45.67411ms]
+    pagination_index_test.go:136: summary rows=1000000 new=false indexed=false n=20 p50_us=45345 p95_us=64182
+    pagination_index_test.go:134: rows=1000000 new=false indexed=true writes=[71.694807ms 50.836688ms 40.611416ms 49.689479ms 52.913252ms 46.980498ms 44.994416ms 37.709341ms 52.1442ms 36.922103ms 31.774745ms 31.705561ms 31.180273ms 52.222737ms 49.785048ms 59.428303ms 37.922959ms 46.98179ms 37.241099ms 33.30296ms]
+    pagination_index_test.go:136: summary rows=1000000 new=false indexed=true n=20 p50_us=44994 p95_us=59428
+    pagination_index_test.go:134: rows=1000000 new=true indexed=false writes=[49.433621ms 50.532295ms 46.075603ms 39.962716ms 41.952754ms 50.321947ms 40.958273ms 53.139691ms 43.21763ms 50.064435ms 46.331348ms 41.737666ms 40.789723ms 40.977502ms 40.628392ms 42.717157ms 41.385227ms 35.737372ms 42.630004ms 36.133233ms]
+    pagination_index_test.go:136: summary rows=1000000 new=true indexed=false n=20 p50_us=41952 p95_us=50532
+    pagination_index_test.go:134: rows=1000000 new=true indexed=true writes=[42.655682ms 51.680522ms 46.067286ms 45.197758ms 40.650121ms 41.387186ms 34.784743ms 38.934786ms 42.016337ms 48.86247ms 41.394426ms 33.057996ms 38.485282ms 44.620603ms 37.996032ms 39.15412ms 31.240946ms 29.160259ms 38.258327ms 30.104823ms]
+    pagination_index_test.go:136: summary rows=1000000 new=true indexed=true n=20 p50_us=39154 p95_us=48862
+--- PASS: TestPaginationIndexProfile (154.90s)
+    --- PASS: TestPaginationIndexProfile/rows=10000 (6.16s)
+    --- PASS: TestPaginationIndexProfile/rows=100000 (16.29s)
+    --- PASS: TestPaginationIndexProfile/rows=1000000 (132.45s)
+PASS
+ok  	endlessh-dashboard/internal/store	154.918s
