@@ -5,6 +5,8 @@ LOCAL_DATA_DIR  := ./data
 
 VERSION         ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 IMAGE           ?= $(BINARY):$(VERSION)
+# Keep in step with GOVULNCHECK_VERSION in .github/workflows/ci.yml.
+GOVULNCHECK_VERSION ?= v1.11.0
 DATA_VOLUME     ?= endlessh-data
 
 GO_LDFLAGS      := -s -w -X main.version=$(VERSION)
@@ -35,6 +37,14 @@ run: ## Run locally against ./data using the process environment
 test: ## Run the unit tests
 	go test ./...
 
+.PHONY: test-web
+test-web: ## Run the frontend unit tests (Node.js 20+, no dependencies to install)
+	npm --prefix e2e run test:unit
+
+.PHONY: test-ui
+test-ui: ## Run the browser regression suite (needs npm ci and Chromium in e2e/)
+	npm --prefix e2e run test:ui
+
 .PHONY: test-race
 test-race: ## Run the unit tests under the race detector
 	go test -race -timeout=25m ./...
@@ -53,7 +63,7 @@ tidy: ## Tidy go.mod and go.sum
 
 .PHONY: vuln
 vuln: ## Scan dependencies for known vulnerabilities
-	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
 .PHONY: docker-build
 docker-build: ## Build the container image
@@ -64,7 +74,7 @@ docker-run: ## Run the image with the same hardening as docker-compose.yml
 	docker run --rm --stop-timeout 20 \
 		--name $(BINARY) \
 		--env-file .env \
-		-p 18222:18222 \
+		-p 127.0.0.1:18222:18222 \
 		-v $(DATA_VOLUME):/data \
 		--tmpfs /tmp:rw,noexec,nosuid,size=32m \
 		--read-only \

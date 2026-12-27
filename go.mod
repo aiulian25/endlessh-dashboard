@@ -1,6 +1,6 @@
 module endlessh-dashboard
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/oschwald/geoip2-golang v1.13.0
